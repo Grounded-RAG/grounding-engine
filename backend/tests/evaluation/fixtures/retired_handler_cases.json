@@ -1,0 +1,2009 @@
+{
+  "purpose": "Historical semantic inputs/expectations preserved for model evals; these no longer define runtime question handlers. Live model behavior has not been rerun.",
+  "cases": [
+    {
+      "id": "test_exact_validation_accepts_three_connected_supporting_chunks",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Nora Vale works for Meridian Labs.",
+        "Meridian Labs has its headquarters in Elm Harbor.",
+        "Elm Harbor is a city in Canada.",
+        "Canada [E001] [E002] [E003]",
+        "test",
+        "Which country is home to the company that employs Nora Vale?",
+        "E",
+        "chunk-",
+        "03d"
+      ]
+    },
+    {
+      "id": "test_standard_citation_contract_does_not_claim_semantic_verification",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "January 2023 in Paris; June 2023 in Berlin [E001] [E002]",
+        "test",
+        "E001",
+        "start",
+        "The pilot started in January 2023.",
+        "E002",
+        "end",
+        "The pilot ended in June 2023.",
+        "When did the pilot start and end?"
+      ]
+    },
+    {
+      "id": "test_local_generation_keeps_the_full_multi_hop_support_chain",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Canada",
+        "E001",
+        "person",
+        "Nora Vale works for Meridian Labs.",
+        "Which country is home to the company that employs Nora Vale?",
+        "company",
+        "city",
+        "E002",
+        "Meridian Labs has its headquarters in Elm Harbor.",
+        "E003",
+        "Elm Harbor is a city in Canada.",
+        "[E001]",
+        "[E002]",
+        "[E003]"
+      ]
+    },
+    {
+      "id": "test_generation_does_not_repeat_exhausted_provider_requests",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Transport retries belong to the provider client, not a second outer loop.",
+        "openai_compatible",
+        "openai_compatible_v1",
+        "error",
+        "app.services.generation.resolve_generation_backend",
+        "unavailable",
+        "configured generation provider",
+        "Explain hybrid retrieval"
+      ]
+    },
+    {
+      "id": "test_generation_accepts_supported_answer_with_context_prefix",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "A harmless prefix must not reject a cited, supported explanation.",
+        "Hybrid retrieval merges sparse and dense search results.",
+        "openai_compatible",
+        "openai_compatible_v1",
+        "app.services.generation.resolve_generation_backend",
+        "test-provider",
+        "chunk-1",
+        "Based on the context, ",
+        " [E001]",
+        "E001",
+        "Explain hybrid retrieval"
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_uses_evidence_only",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Grounded generation should compose its answer from packaged evidence.",
+        "Grounded handles tenant-safe uploads.",
+        "Ingestion jobs track processing status for each document.",
+        "[E001]",
+        "[E002]",
+        "local-grounded-v1",
+        "How does grounded handle uploads and processing?",
+        "chunk-1",
+        "chunk-2",
+        "E001",
+        "Grounded handles tenant-safe uploads. It stores files in object storage.",
+        "E002"
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_prefers_query_aligned_sentence",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Grounded generation should prefer the sentence most aligned with the query.",
+        "Hybrid retrieval merges sparse and dense search results. [E001]",
+        "Hybrid retrieval merges sparse and dense search results.",
+        "Explain hybrid retrieval",
+        "chunk-1",
+        "E001",
+        "This system has many components. Hybrid retrieval merges sparse and dense search results. The project also supports tenant isolation."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_answers_concept_definition_question",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Definition-style concept questions should render explanatory evidence, not titles.",
+        "Continual learning is the ability",
+        "It works by updating",
+        "Masana is with Computer Vision Center",
+        "A continual learning survey [E001]",
+        "chunk-definition",
+        "chunk-title",
+        "What is continual learning? How does it work?",
+        "E001",
+        "A continual learning survey\nDefying forgetting in classification tasks.",
+        "E002",
+        "Masana is with Computer Vision Center, UAB. Continual learning is the ability of a model to learn from a stream of tasks while retaining useful knowledge from previous tasks. It works by updating the learner incrementally as new data arrives while using strategies that reduce catastrophic forgetting."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_rejects_what_is_concept_without_definition_support",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Concept questions should not accept evidence that only mentions the term.",
+        "chunk-title",
+        "chunk-mention",
+        "query-aligned support",
+        "What is continual learning?",
+        "E001",
+        "A continual learning survey",
+        "E002",
+        "The paper compares continual learning benchmarks and datasets."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_synthesizes_dataset_summary_from_structure",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Dataset summaries should synthesize a high-level overview instead of echoing a fragment.",
+        "The dataset contains",
+        "Samrawit Gebremaryam Bahta",
+        "professional experience",
+        "[E001]",
+        "What is this dataset about?",
+        "chunk-header",
+        "chunk-sections",
+        "E001",
+        "Samrawit Gebremaryam Bahta\nperson@example.test\nEDUCATION\nBSc in Software Engineering",
+        "E002",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer at iCog Labs\nTECHNICAL SKILLS\nPython, Go, TypeScript\nAWARDS\nHuawei Seeds for the Future"
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_rejects_empty_evidence",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Grounded generation should fail cleanly without evidence.",
+        "What happened?"
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_rejects_non_meaningful_greeting_queries",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Short greetings should degrade instead of reusing unrelated evidence.",
+        "chunk-1",
+        "meaningful query terms",
+        "hi",
+        "E001",
+        "Samrawit studies software engineering at Addis Ababa Science and Technology University."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_omits_irrelevant_evidence_items",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Only evidence that actually supports the query should be cited.",
+        "[E002]",
+        "What is her education status?",
+        "chunk-1",
+        "chunk-2",
+        "E001",
+        "Education: BSc in Software Engineering at Addis Ababa Science and Technology University.",
+        "E002",
+        "Awarded for a Huawei Seeds for the Future project in China."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_can_extract_name_like_answer",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Field-style questions should prefer exact answer lines over unrelated descriptive bullets.",
+        "chunk-name",
+        "Samrawit Gebremaryam Bahta [E001]",
+        "[E001]",
+        "[E002]",
+        "What is the name of the resume owner?",
+        "chunk-experience",
+        "E001",
+        "Samrawit Gebremaryam Bahta\nperson@example.test\n+1-202-555-0123",
+        "E002",
+        "Professional experience: AI Engineer at iCog Labs building grounded retrieval systems."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_prefers_skills_section_over_incidental_skill_wording",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Skills questions should prefer actual skill sections over unrelated mentions of skills.",
+        "chunk-skills",
+        "AI & Machine Learning: PyTorch",
+        "PyTorch",
+        "[E002]",
+        "[E001]",
+        "What are her technical skills?",
+        "chunk-awards",
+        "E001",
+        "Enhanced skills in advanced ICT and Artificial intelligence through targeted workshops.",
+        "E002",
+        "TECHNICAL SKILLS\nAI & Machine Learning: PyTorch, Scikit-learn, Hugging Face, RAG\nProgramming Languages: Python, Go, TypeScript"
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_rejects_definition_queries_without_definition_support",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Mentioning a term should not count as defining it.",
+        "chunk-course",
+        "chunk-skills",
+        "query-aligned support",
+        "What does machine learning mean?",
+        "E001",
+        "Relevant courses include Introduction to Machine Learning and Advanced Programming.",
+        "E002",
+        "AI & Machine Learning: PyTorch, Scikit-learn, Hugging Face."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_does_not_misclassify_experience_query_as_name",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Queries mentioning a person should still answer the requested field, not default to name.",
+        "AI Engineer at iCog Labs",
+        "The person's name is",
+        "What is the work experience of the person?",
+        "chunk-experience",
+        "chunk-name",
+        "E001",
+        "Samrawit Gebremaryam Bahta\nperson@example.test",
+        "E002",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer at iCog Labs working on grounded retrieval systems."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_action_questions_from_responsibility_lines",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Action questions should summarize concrete responsibilities, not echo a raw section label.",
+        "In icog labs, the evidence shows work including",
+        "Architected and developed emotionally intelligent AI characters",
+        "Integrated SPMiner-inspired neural mining techniques",
+        "What did she do at iCog Labs?",
+        "chunk-experience",
+        "E001",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer\niCog Labs\nArchitected and developed emotionally intelligent AI characters.\nIntegrated SPMiner-inspired neural mining techniques with improved visualization modules."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_comparison_questions_as_boolean_with_evidence",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Comparison questions should answer yes/no using the relevant context rather than dumping a snippet.",
+        "Yes.",
+        "icog labs",
+        "Is her experience only in iCog Labs?",
+        "chunk-role-1",
+        "chunk-role-2",
+        "E001",
+        "AI Engineer\niCog Labs\nArchitected grounded retrieval systems.",
+        "E002",
+        "Backend | AI Developer Intern\niCog Labs\nImplemented an Elasticsearch autocomplete system."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_entity_context_questions_cleanly",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Entity-in-context questions should return a grounded yes/no answer from the matching snippet.",
+        "Yes.",
+        "neural mining techniques",
+        "Did she work on pattern miner?",
+        "chunk-experience",
+        "E001",
+        "Integrated SPMiner-inspired neural mining techniques with improved visualization modules."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_summarizes_paper_like_dataset_using_title_and_topic",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Paper-like datasets should summarize from titles/topic sentences, not generic section labels.",
+        "Explainable AI in Software Engineering",
+        "The dataset is about",
+        "This paper examines how explainable AI methods help software teams debug",
+        "The dataset contains Introduction",
+        "What is the dataset about?",
+        "chunk-paper",
+        "E001",
+        "Explainable AI in Software Engineering\nIntroduction\nThis paper examines how explainable AI methods help software teams debug, validate, and govern AI-enabled systems."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_collection_answers_from_prose_sentences",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Collection queries on prose should extract relevant sentences rather than raw paragraphs.",
+        "false sense of trust",
+        "generative AI and large language models",
+        "What are the challenges for xAI?",
+        "chunk-xai",
+        "E001",
+        "One major challenge is that some explanations create a false sense of trust in incorrect outputs. Another emerging challenge concerns generative AI and large language models, where open-ended outputs are harder to explain safely. Finally, software teams must integrate explanations into documentation, monitoring, testing, and governance workflows."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_ignores_outline_headings_for_challenge_lists",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Collection answers should ignore numbered section headings and use challenge prose.",
+        "New Opportunities in Software Engineering",
+        "New Challenges in Software Engineering",
+        "trade-off between model performance and interpretability",
+        "evaluation of explanations",
+        "What are the challenges?",
+        "chunk-outline",
+        "chunk-challenges",
+        "chunk-summary",
+        "E001",
+        "2. New Opportunities in Software Engineering\nOverview text.\n3. New Challenges in Software Engineering",
+        "E002",
+        "One major challenge is the trade-off between model performance and interpretability. Another critical challenge is the evaluation of explanations. Scalability is also a concern as models grow larger and more complex.",
+        "E003",
+        "However, challenges such as evaluation, scalability, and balancing accuracy with interpretability remain significant."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_ignores_title_case_section_headings_for_collection_answers",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Title-case section headers should not become the final list items.",
+        "New Challenges in Software Engineering",
+        "false trust in high-stakes systems",
+        "retrieval gaps",
+        "What are the challenges?",
+        "chunk-challenges",
+        "E001",
+        "New Challenges in Software Engineering\nOne challenge is that inaccurate explanations can create false trust in high-stakes systems.\nAnother challenge is that generative AI outputs are open-ended, so engineers need ways to surface uncertainty, hallucination risks, and retrieval gaps.\nA further challenge is that teams must integrate explanations into testing, monitoring, documentation, and CI/CD workflows."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_multiple_collection_families_cleanly",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Questions like methods-and-tools should include both item families, not just the header.",
+        "decision trees",
+        "LIME, SHAP, and counterfactual explanations",
+        "Captum",
+        "What are the methods, the tools?",
+        "chunk-methods-tools",
+        "E001",
+        "Methods, Technologies, and Tools\nXAI methods include intrinsic approaches such as decision trees, linear models, and rule-based systems.\nPost-hoc methods include LIME, SHAP, and counterfactual explanations.\nCommon tools include Captum for PyTorch models, InterpretML for glassbox models and visualizations, and Google's What-If Tool for interactive analysis."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_answers_mixed_boolean_action_role_question",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Role + where + what-did questions should return a grounded action answer.",
+        "Yes.",
+        "AI Engineer",
+        "iCog Labs",
+        "Architected and developed emotionally intelligent AI characters",
+        "does she has an experiance as a AI enginner if so where and what did she do there",
+        "chunk-experience",
+        "E001",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer\niCog Labs\nArchitected and developed emotionally intelligent AI characters.\nIntegrated SPMiner-inspired neural mining techniques with improved visualization modules."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_count_questions_from_structured_items",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Count questions should return a grounded numeric answer when structured item titles are present.",
+        "The evidence shows 2 projects: The Traveler's Pocket Pal - Travel Companion; StyleCraft - Personalized AI Writing Assistant [E001]",
+        "How many projects does she have?",
+        "chunk-projects",
+        "E001",
+        "PROJECTS\nThe Traveler's Pocket Pal - Travel Companion\nDeveloped an AI-powered travel assistant.\nStyleCraft - Personalized AI Writing Assistant\nBuilt a RAG-based writing system."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_extracts_explicit_count_from_prose_sentence",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Count questions should return a direct numeric phrase when prose states the answer explicitly.",
+        "12 electric vans [E001]",
+        "How many electric vans were purchased?",
+        "chunk-fleet",
+        "E001",
+        "Fleet Details\nThe city purchased 12 electric vans from Voltara Mobility for the pilot."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_extracts_exact_supplier_name_from_prose_sentence",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Supplier/company lookups should return the organization, not the whole paragraph.",
+        "Voltara Mobility [E001]",
+        "Which company supplied the vans?",
+        "chunk-fleet",
+        "E001",
+        "Fleet Details\nThe city purchased 12 electric vans from Voltara Mobility for the pilot."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_computes_numeric_difference_for_comparison_question",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Difference questions should compute the grounded arithmetic result instead of paraphrasing both sentences.",
+        "$11,500 [E001] [E002]",
+        "What was the difference between old fuel cost and new electricity cost over six months?",
+        "chunk-old-cost",
+        "chunk-new-cost",
+        "E001",
+        "Costs and Savings\nBefore the pilot, the city spent about $18,400 on fuel over six months.",
+        "E002",
+        "Costs and Savings\nDuring the pilot, electricity costs totaled $6,900 over six months."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_answers_start_and_end_date_range_cleanly",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Start/end date questions should synthesize a grounded range instead of dropping one endpoint.",
+        "It started in January 2025 [E001] and ended in June 2025 [E002].",
+        "When did the pilot start and end?",
+        "chunk-start",
+        "chunk-end",
+        "E001",
+        "Pilot Overview\nIn January 2025, the city of Lydon launched the electric van pilot.",
+        "E002",
+        "Pilot Overview\nThe pilot lasted for six months and ended in June 2025."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_extracts_time_range_without_location_prefix",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Time-range lookups should return the exact range without malformed wrappers.",
+        "10:00 PM to 4:30 AM [E001]",
+        "During what hours were the vans usually charged?",
+        "chunk-hours",
+        "E001",
+        "Charging and Operations\nThe vans were usually charged from 10:00 PM to 4:30 AM at the depot."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_renders_recommendations_as_short_items",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Recommendation questions should return the actual recommendations, not a date token.",
+        "purchase 6 additional electric vans",
+        "add 3 more charging ports",
+        "August 2025",
+        "What did the committee recommend in August 2025?",
+        "chunk-recommend",
+        "E001",
+        "Committee Recommendation\nIn August 2025, the committee recommended:\n- purchase 6 additional electric vans\n- add 3 more charging ports\n- create a driver guide focused on energy-efficient route planning"
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_refuses_unsupported_exact_lookup",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Unsupported exact lookups should refuse instead of reusing a nearby sentence.",
+        "I could not find the answer in the provided context.",
+        "What color were the vans?",
+        "chunk-fleet",
+        "E001",
+        "The city purchased 9 electric vans from Heliox Transit for the pilot."
+      ]
+    },
+    {
+      "id": "test_generate_grounded_draft_computes_net_savings_from_grounded_values",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Net savings questions should use deterministic arithmetic over cited evidence.",
+        "$1,900 [E001] [E002] [E003] [E004]",
+        "What was the net savings after including installation costs?",
+        "chunk-fuel",
+        "chunk-electricity",
+        "chunk-maintenance",
+        "chunk-installation",
+        "E001",
+        "Costs and Savings\nBefore the pilot, the city spent about $16,100 on fuel over the period.",
+        "E002",
+        "Costs and Savings\nDuring the pilot, electricity costs totaled $6,900.",
+        "E003",
+        "Costs and Savings\nMaintenance savings during the pilot were $3,900.",
+        "E004",
+        "Costs and Savings\nCharging installation costs were $11,200."
+      ]
+    },
+    {
+      "id": "test_parse_gemini_result_accepts_array_citation_snippets",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini JSON parsing should accept schema-friendly citation snippet arrays.",
+        "Grounded uses hybrid retrieval.",
+        "exact_lookup",
+        "is_refusal",
+        "answer_mode",
+        "answer_text",
+        "cited_chunk_ids",
+        "citation_snippets",
+        "chunk-1",
+        "chunk_id",
+        "snippet"
+      ]
+    },
+    {
+      "id": "test_parse_gemini_result_rejects_empty_array_citation_snippets",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini parsing should fail cleanly when snippet arrays are empty.",
+        "must align exactly",
+        "is_refusal",
+        "answer_mode",
+        "answer_text",
+        "cited_chunk_ids",
+        "citation_snippets",
+        "exact_lookup",
+        "Grounded uses hybrid retrieval.",
+        "chunk-1"
+      ]
+    },
+    {
+      "id": "test_parse_gemini_result_allows_refusal_without_citations",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Provider refusals should parse cleanly without fake citations.",
+        "is_refusal",
+        "answer_mode",
+        "answer_text",
+        "cited_chunk_ids",
+        "citation_snippets",
+        "exact_lookup"
+      ]
+    },
+    {
+      "id": "test_validate_result_against_evidence_rejects_unknown_chunk_id",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini validation should reject cited chunk IDs that are not in the evidence package.",
+        "is_refusal",
+        "answer_mode",
+        "answer_text",
+        "cited_chunk_ids",
+        "citation_snippets",
+        "exact_lookup",
+        "Voltara Mobility",
+        "chunk-1",
+        "chunk-x",
+        "unknown cited chunk_id",
+        "chunk_id",
+        "snippet",
+        "E001",
+        "The city purchased 12 electric vans from Voltara Mobility."
+      ]
+    },
+    {
+      "id": "test_validate_result_against_evidence_rejects_ungrounded_snippet",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini validation should reject snippets that are not substrings of the cited chunk.",
+        "is_refusal",
+        "answer_mode",
+        "answer_text",
+        "cited_chunk_ids",
+        "citation_snippets",
+        "exact_lookup",
+        "Voltara Mobility",
+        "chunk-1",
+        "not grounded in the chunk",
+        "chunk_id",
+        "snippet",
+        "The supplier was Voltara Mobility",
+        "E001",
+        "The city purchased 12 electric vans from Voltara Mobility."
+      ]
+    },
+    {
+      "id": "test_repair_citation_snippets_replaces_paraphrased_gemini_quote",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini answers should not be discarded when only the quote is paraphrased.",
+        "is_refusal",
+        "answer_mode",
+        "answer_text",
+        "cited_chunk_ids",
+        "citation_snippets",
+        "open",
+        "Continual learning studies an infinite stream of data [E001].",
+        "chunk-1",
+        "chunk_id",
+        "snippet",
+        "continual learning studies streams of data",
+        "E001",
+        "Continual learning, also known as lifelong learning, studies how to learn from an infinite stream of data."
+      ]
+    },
+    {
+      "id": "test_coerce_json_text_recovers_fenced_json_object",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini JSON coercion should recover fenced JSON cleanly.",
+        "```json\n{\"is_refusal\":false,\"answer_mode\":\"exact_lookup\",\"answer_text\":\"Heliox Transit\",\"cited_chunk_ids\":[\"chunk-1\"],\"citation_snippets\":[{\"chunk_id\":\"chunk-1\",\"snippet\":\"Heliox Transit\"}]}\n```",
+        "{\"is_refusal\":false,\"answer_mode\":\"exact_lookup\",\"answer_text\":\"Heliox Transit\",\"cited_chunk_ids\":[\"chunk-1\"],\"citation_snippets\":[{\"chunk_id\":\"chunk-1\",\"snippet\":\"Heliox Transit\"}]}"
+      ]
+    },
+    {
+      "id": "test_coerce_json_text_recovers_first_balanced_object_from_preface",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini JSON coercion should recover the first balanced object from noisy text.",
+        "Here is the JSON:\n{\"is_refusal\":false,\"answer_mode\":\"exact_lookup\",\"answer_text\":\"9 electric vans\",\"cited_chunk_ids\":[\"chunk-1\"],\"citation_snippets\":[{\"chunk_id\":\"chunk-1\",\"snippet\":\"9 electric vans\"}]}\nThanks.",
+        "{\"is_refusal\":false,\"answer_mode\":\"exact_lookup\",\"answer_text\":\"9 electric vans\""
+      ]
+    },
+    {
+      "id": "test_build_gemini_prompt_enforces_strict_refusal_and_minimal_evidence_payload",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "The Gemini prompt should carry mode rules and a reduced evidence payload.",
+        "MODE: exact_lookup",
+        "Lead with the supported answer in a natural sentence",
+        "document_id=",
+        "chunk_role=",
+        "text=The city purchased 12 electric vans from Voltara Mobility.",
+        "\"cited_chunk_ids\": [\"chunk_id1\"]",
+        "citation_id=",
+        "Which company supplied the vans?",
+        "chunk-1",
+        "E001",
+        "The city purchased 12 electric vans from Voltara Mobility."
+      ]
+    },
+    {
+      "id": "test_build_gemini_prompt_uses_broader_mode_for_summary_queries",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Broader questions should use the summary/list prompt mode instead of exact extraction mode.",
+        "MODE: summary",
+        "[section:",
+        "What is the dataset about?",
+        "chunk-1",
+        "E001",
+        "Explainable AI in Software Engineering\nThis paper examines trustworthy XAI methods for engineering teams."
+      ]
+    },
+    {
+      "id": "test_generation_config_for_exact_lookup_is_deterministic",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Exact QA should use deterministic provider settings for more stable extraction.",
+        "exact_lookup",
+        "temperature",
+        "topP",
+        "topK",
+        "maxOutputTokens"
+      ]
+    },
+    {
+      "id": "test_generate_answer_from_evidence_delegates_to_generation_backend",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "The generation service should delegate to the grounded generator backend.",
+        "app.services.generation.resolve_generation_backend",
+        "Grounded returns answers anchored in retrieved evidence. [E001]",
+        "local-grounded-v1",
+        "chunk-1",
+        "What does grounded return?",
+        "local_grounded_v1",
+        "local",
+        "E001",
+        "Grounded returns answers anchored in retrieved evidence."
+      ]
+    },
+    {
+      "id": "test_generate_answer_from_evidence_reports_openai_backend_failure",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Provider-backed generation should fail closed instead of using local fallback.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_openai_compatible_draft",
+        "provider unavailable",
+        "chunk-1",
+        "configured generation provider",
+        "openai_compatible_v1",
+        "openai_compatible",
+        "What does grounded return?",
+        "E001",
+        "Grounded returns answers anchored in retrieved evidence."
+      ]
+    },
+    {
+      "id": "test_generate_answer_from_evidence_reports_gemini_backend_failure",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Gemini-backed generation should fail closed when unavailable.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_gemini_draft",
+        "provider unavailable",
+        "chunk-1",
+        "configured generation provider",
+        "gemini_v1",
+        "gemini",
+        "What does grounded return?",
+        "E001",
+        "Grounded returns answers anchored in retrieved evidence."
+      ]
+    },
+    {
+      "id": "test_source_backed_provider_wording_is_not_rejected_by_token_subset",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Standard provenance checks do not establish response quality from word overlap.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_gemini_draft",
+        "chunk-1",
+        "I found relevant information about Voltara Mobility.",
+        "gemini:gemini-2.5-flash",
+        "Which company supplied the vans?",
+        "gemini_v1",
+        "gemini",
+        "The city purchased 12 electric vans from Voltara Mobility.",
+        "E001"
+      ]
+    },
+    {
+      "id": "test_extra_heading_citation_does_not_discard_a_supported_name",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "An extra real heading is not a reason to discard the cited name.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_gemini_draft",
+        "chunk-name",
+        "chunk-experience",
+        "Samrawit Gebremaryam Bahta [E001] PROFESSIONAL EXPERIENCE [E002]",
+        "gemini:gemini-2.5-flash",
+        "What is the name of the person?",
+        "gemini_v1",
+        "gemini",
+        "Samrawit Gebremaryam Bahta",
+        "PROFESSIONAL EXPERIENCE",
+        "E001",
+        "Samrawit Gebremaryam Bahta\nperson@example.test",
+        "E002",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer at iCog Labs working on grounded retrieval systems."
+      ]
+    },
+    {
+      "id": "test_generate_answer_from_evidence_rejects_weak_provider_summary_answer",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Fragmentary provider summaries should fail closed.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_gemini_draft",
+        "chunk-header",
+        "chunk-sections",
+        "across heterogeneous datasets. [E001]",
+        "gemini:gemini-2.5-flash",
+        "configured generation provider",
+        "gemini_v1",
+        "gemini",
+        "across heterogeneous datasets.",
+        "What is this dataset about?",
+        "E001",
+        "Samrawit Gebremaryam Bahta\nEDUCATION\nBSc in Software Engineering",
+        "E002",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer at iCog Labs\nTECHNICAL SKILLS\nPython, Go, TypeScript"
+      ]
+    },
+    {
+      "id": "test_generate_answer_from_evidence_allows_two_chunk_provider_answer_for_start_end_lookup",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Exact multi-part lookups should allow two cited chunks when both are needed.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_gemini_draft",
+        "It started in January 2025 and ended in June 2025.",
+        "gemini:gemini-2.5-flash",
+        "chunk-start",
+        "chunk-end",
+        "When did the pilot start and end?",
+        "gemini_v1",
+        "gemini",
+        "In January 2025, the city of Lydon launched the electric van pilot.",
+        "The pilot lasted for six months and ended in June 2025.",
+        "E001",
+        "Pilot Overview\nIn January 2025, the city of Lydon launched the electric van pilot.",
+        "E002",
+        "Pilot Overview\nThe pilot lasted for six months and ended in June 2025."
+      ]
+    },
+    {
+      "id": "test_generate_answer_from_evidence_rejects_heading_only_provider_collection_answer",
+      "origin": "backend/tests/unit/test_generation.py",
+      "inputs_and_expectations": [
+        "Provider list answers should fail closed when they echo headings.",
+        "app.services.generation.resolve_generation_backend",
+        "app.services.generation.generate_gemini_draft",
+        "chunk-paper-tools",
+        "2. Methods, Technologies, and Tools [E001]",
+        "gemini:gemini-2.5-flash",
+        "configured generation provider",
+        "gemini_v1",
+        "gemini",
+        "2. Methods, Technologies, and Tools",
+        "What are the tools?",
+        "E001",
+        "The What-If Tool demonstrates how visual analytics can support model debugging, feature sensitivity analysis, and fairness inspection with low coding overhead. Together with SHAP and LIME, it shows how XAI tooling is entering practical engineering workflows."
+      ]
+    },
+    {
+      "id": "test_local_generation_resolves_event_date_from_source_anchor",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "event",
+        "anchor",
+        "relative",
+        "expected",
+        "Session date: ",
+        "\nMira completed the Aurora workshop ",
+        ".",
+        " [E001]",
+        "2024-03-01",
+        "yesterday",
+        "29 February 2024",
+        "1 January 2024",
+        "31 December 2023",
+        "1:56 pm on 8 May, 2023",
+        "7 May 2023",
+        "today",
+        "1 March 2024",
+        "2024-12-31",
+        "tomorrow",
+        "1 January 2025",
+        "3 days ago",
+        "27 February 2024",
+        "last Monday",
+        "26 February 2024",
+        "2024-03-04"
+      ]
+    },
+    {
+      "id": "test_local_generation_does_not_guess_missing_imprecise_or_conflicting_dates",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "text",
+        "Mira completed the Aurora workshop yesterday.",
+        "Session date: 2024-02-30\nMira completed the Aurora workshop yesterday.",
+        "Document updated: 2024-03-01\nMira completed the Aurora workshop yesterday.",
+        "Mira completed the Aurora workshop yesterday.\nSession date: 2024-03-01",
+        "Session date: 2024-03-01\nMira did not complete the Aurora workshop yesterday.",
+        "Session date: 2024-03-01\nMira may complete the Aurora workshop tomorrow.",
+        "Session date: 2024-03-01\nMira will complete the Aurora workshop tomorrow.",
+        "Session date: 2024-03-01\nIf Mira completes the Aurora workshop tomorrow, she will celebrate.",
+        "Session date: 2024-03-01\nMira completed the Aurora workshop last month.",
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.\nSession date: 2024-04-01\nMira completed the Aurora workshop yesterday.",
+        "date|anchor"
+      ]
+    },
+    {
+      "id": "test_relative_date_uses_its_own_session_not_the_latest_session",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.\nSession date: 2024-04-01\nTheo went swimming yesterday.",
+        "29 February 2024 [E001]",
+        "2024-04-01",
+        "event"
+      ]
+    },
+    {
+      "id": "test_lowercase_date_question_does_not_use_another_persons_event",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "date|event",
+        "Session date: 2024-03-01\nTheo completed the Aurora workshop yesterday."
+      ]
+    },
+    {
+      "id": "test_vague_when_question_does_not_select_an_arbitrary_event_date",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "meaningful query",
+        "When?",
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday."
+      ]
+    },
+    {
+      "id": "test_date_reasoning_survives_real_chunking_and_evidence_selection",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "29 February 2024 [E001]",
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.",
+        "synthetic-session.txt",
+        "dense"
+      ]
+    },
+    {
+      "id": "test_provider_validation_accepts_only_the_supported_date_derivation",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.",
+        "answer",
+        "accepted",
+        "test-provider",
+        "29 February 2024",
+        "1 March 2024",
+        "28 February 2024",
+        "29 February 2024 in Paris",
+        " [E001]",
+        "event",
+        "Mira completed the Aurora workshop yesterday."
+      ]
+    },
+    {
+      "id": "test_relative_date_does_not_borrow_an_anchor_from_another_document",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "Mira completed the Aurora workshop yesterday.",
+        "unrelated",
+        "Session date: 2024-03-01",
+        "event",
+        "date|anchor"
+      ]
+    },
+    {
+      "id": "test_known_relative_date_is_resolved_without_calling_a_model",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "app.services.generation.resolve_generation_backend",
+        "29 February 2024 [E001]",
+        "Deterministic date reasoning must not call a model backend",
+        "DATE: 2024-03-01\nMira completed the Aurora workshop yesterday."
+      ]
+    },
+    {
+      "id": "test_critical_verification_checks_the_date_derivation_not_literal_word_overlap",
+      "origin": "backend/tests/unit/test_temporal_reasoning.py",
+      "inputs_and_expectations": [
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.",
+        "answer",
+        "decision",
+        "local-grounded-v1",
+        "29 February 2024 [E001]",
+        "accept",
+        "1 March 2024 [E001]",
+        "refuse",
+        "event"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_dataset_summary_with_common_typo",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Dataset-summary detection should tolerate light misspellings in the query.",
+        "what isthe datatset about",
+        "summary"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_extracts_generic_attribute_phrase",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Attribute extraction should work for general domain questions, not just resumes.",
+        "What is the pricing model of this service?",
+        "pricing model",
+        "lookup"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_routes_concept_what_is_question_as_definition",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Concept explanations should not be handled as exact field extraction.",
+        "What is continual learning? How does it work?",
+        "definition",
+        "open"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_corrects_common_attribute_typo",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Common misspellings in focused attribute questions should still resolve cleanly.",
+        "what is her work experiance",
+        "lookup",
+        "work experience"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_marks_collection_queries_generically",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Collection-style questions should be recognized from generic attribute wording.",
+        "What are the supported languages?",
+        "list"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_included_features_query_as_collection",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Collection phrasing like 'what features are included' should still route as list queries.",
+        "What features are included?",
+        "list"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_splits_multi_collection_attributes_cleanly",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Collection questions with multiple requested item families should preserve both concepts.",
+        "What are the methods, the tools?",
+        "list",
+        "method",
+        "tool",
+        "methods and tools"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_company_lookup_query",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Supplier/company questions should route as focused lookups, not open chat.",
+        "Which company supplied the vans?",
+        "lookup",
+        "company"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_difference_question_as_comparison",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Difference questions should route to comparison handling rather than generic lookup.",
+        "What was the difference between old fuel cost and new electricity cost over six months?",
+        "comparison"
+      ]
+    },
+    {
+      "id": "test_final_answer_mode_routes_event_lookup_question",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Dated incident questions should route to event lookup mode.",
+        "What happened in April 2025?",
+        "event_lookup"
+      ]
+    },
+    {
+      "id": "test_final_answer_mode_routes_recommendation_question",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Recommendation questions should use list/recommendation mode even when lookup-like.",
+        "What did the committee recommend in August 2025?",
+        "list_or_recommendation"
+      ]
+    },
+    {
+      "id": "test_final_answer_mode_routes_net_savings_question_to_arithmetic",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Savings questions that require computation should use arithmetic mode.",
+        "What was the net savings after including installation costs?",
+        "arithmetic_qa"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_when_start_end_query_as_date_lookup",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "When-start-end questions should keep date semantics for exact date-range answers.",
+        "When did the pilot start and end?",
+        "lookup",
+        "date"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_prefers_universal_contact_semantics",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Universal semantic tags like contact should survive noisy wording.",
+        "What is the email address for the customer?",
+        "contact"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_creates_retrieval_rewrites_for_lookup_query",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Standard query planning should create a few focused retrieval rewrites.",
+        "What is the pricing model of this service?",
+        "lookup",
+        "what is the pricing model of this service",
+        "kind=lookup",
+        "pricing model"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_expands_morphological_aliases_for_retrieval",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Retrieval rewrites should bridge small wording differences like miner vs mining.",
+        "Did she work in pattern miner?",
+        "mining"
+      ]
+    },
+    {
+      "id": "test_refine_query_plan_for_standard_keeps_standard_variants",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Standard refinement should be a no-op to preserve the baseline behavior.",
+        "Compare option A and option B deployment costs."
+      ]
+    },
+    {
+      "id": "test_refine_query_plan_for_enterprise_adds_controlled_comparison_rewrites",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Enterprise planning should add a few extra retrieval intents for hard comparisons.",
+        "Compare option A and option B deployment costs and staffing.",
+        "enterprise_planning=true",
+        "difference"
+      ]
+    },
+    {
+      "id": "test_refine_query_plan_for_enterprise_adds_follow_up_focus_variant",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Enterprise planning should keep a controlled follow-up variant for context-heavy queries.",
+        "did it mention pattern miner there",
+        "What did she do at iCog Labs?",
+        "What about the previous document?",
+        "follow up"
+      ]
+    },
+    {
+      "id": "test_refine_query_plan_for_enterprise_decomposes_start_end_lookup",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Enterprise planning should decompose start/end lookups into bounded date intents.",
+        "When did the pilot start and end?",
+        "start date",
+        "end date"
+      ]
+    },
+    {
+      "id": "test_refine_query_plan_for_enterprise_decomposes_multi_attribute_lookup",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Enterprise planning should split multi-attribute lookups into tighter attribute queries.",
+        "What are the methods, the tools?",
+        "method",
+        "tool"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_uses_previous_user_query_for_underspecified_follow_up",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Very underspecified follow-ups may safely borrow context from the prior user turn.",
+        "what about that",
+        "language",
+        "What are the supported programming languages?"
+      ]
+    },
+    {
+      "id": "test_query_plan_metadata_is_trace_safe",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Query plan metadata should be serializable for trace storage.",
+        "What is the dataset about?",
+        "summary",
+        "query_kind",
+        "retrieval_queries"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_action_queries_with_context",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Action queries should preserve their context and route as action questions.",
+        "What did she do at iCog Labs?",
+        "icog labs"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_comparison_queries",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Comparison-style yes/no questions should not collapse into plain boolean routing.",
+        "Is her experience only in iCog or is there some other one?",
+        "experience"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_entity_in_context_queries",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Entity-in-context questions should preserve the topic phrase they are asking about.",
+        "Did she work on pattern miner?",
+        "pattern miner"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_detects_count_queries",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Count questions should be routed separately from generic list questions.",
+        "How many projects does she have?",
+        "projects",
+        "project"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_routes_mixed_boolean_action_question_as_action",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Role + where + what-did follow-ups should route as action queries.",
+        "does she has an experiance as a AI enginner if so where and what did she do there",
+        "ai eng"
+      ]
+    },
+    {
+      "id": "test_build_query_profile_treats_whose_question_as_name_lookup",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Owner-style whose phrasing should still resolve to a name lookup.",
+        "whose resume is this please",
+        "lookup",
+        "name"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_preserves_document_reference_follow_up_scope",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Document-order follow-ups should inherit summary scope from the prior turn.",
+        "what about the second document",
+        "summary",
+        "document_reference_rank=2",
+        "What is the dataset about?"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_reuses_previous_context_for_reference_follow_up",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Reference-heavy follow-ups should preserve the prior contextual target when needed.",
+        "did it mention pattern miner there",
+        "icog labs",
+        "What did she do at iCog Labs?"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_uses_long_history_conversation_context",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Follow-ups should be able to recover context from a small rolling history window.",
+        "did it mention pattern miner there",
+        "icog labs",
+        "pattern miner",
+        "What is her work experience?",
+        "What did she do at iCog Labs?",
+        "What about the internship?",
+        "She worked as an AI Engineer at iCog Labs and later as a Backend | AI Developer Intern at iCog Labs."
+      ]
+    },
+    {
+      "id": "test_build_query_plan_preserves_document_reference_from_recent_history",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Reference-only follow-ups should inherit a recent document ordinal when available.",
+        "did it mention pricing there",
+        "second document",
+        "What is the dataset about?",
+        "What about the second document?"
+      ]
+    },
+    {
+      "id": "test_build_query_plan_resolves_relative_document_follow_up_from_recent_history",
+      "origin": "backend/tests/unit/test_query_analysis.py",
+      "inputs_and_expectations": [
+        "Relative document follow-ups should reuse recent document ordering context.",
+        "what about the previous document",
+        "first document",
+        "What is the first document about?",
+        "What about the second document?"
+      ]
+    },
+    {
+      "id": "test_source_date_label_survives_heading_and_metadata_on_same_line",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "HARBOR REVIEW MINUTES Session date: 2024-03-01 Distribution: delivery team\n\nThe Harbor acceptance review concluded yesterday.",
+        "29 February 2024",
+        "Session date: 2024-03-01",
+        "On what date did the Harbor acceptance review conclude?",
+        "chunk-1"
+      ]
+    },
+    {
+      "id": "test_stated_date_can_include_a_short_grounded_explanation",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Session date: 2025-01-01\nThe Lumen field deployment finished two days ago.",
+        "30 December 2024. The session is dated 1 January 2025 and says the deployment finished two days earlier. [E001]",
+        "replay",
+        "chunk-1",
+        "On what date did the Lumen field deployment finish?"
+      ]
+    },
+    {
+      "id": "test_known_citation_labels_and_ordered_excerpts_become_a_real_source_span",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Session date: 2025-01-01 Prepared for operations. The Lumen deployment finished two days ago.",
+        "30 December 2024 [E001]",
+        "replay",
+        "chunk-1",
+        "E001",
+        "Session date: 2025-01-01 ... The Lumen deployment finished two days ago."
+      ]
+    },
+    {
+      "id": "test_omitted_intervening_receipt_text_is_restored_without_inventing_a_quote",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "The cabinet arrived on 6 May 2024. No transport damage was recorded. Handover is due exactly 14 calendar days later.",
+        "20 May 2024",
+        "replay",
+        "chunk-1",
+        "The cabinet arrived on 6 May 2024. Handover is due exactly 14 calendar days later."
+      ]
+    },
+    {
+      "id": "test_citation_repair_rejects_invented_or_reversed_excerpts",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "snippet",
+        "The cabinet arrived on 6 May 2024. No damage. Handover is due exactly 14 calendar days later.",
+        "The cabinet arrived on 7 May 2024.",
+        "Handover is due exactly 14 calendar days later. The cabinet arrived on 6 May 2024.",
+        "20 May 2024",
+        "replay",
+        "chunk-1"
+      ]
+    },
+    {
+      "id": "test_unknown_citation_label_is_never_guessed",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "The cabinet arrived on 6 May 2024.",
+        "6 May 2024",
+        "replay",
+        "E999"
+      ]
+    },
+    {
+      "id": "test_resume_employer_answer_reports_both_present_roles_and_the_limit",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Cedar Advisory Ltd",
+        "River Data Centre PLC",
+        "Present",
+        "What company does Nora work for?",
+        "both",
+        "two",
+        "confirm",
+        "single",
+        "which"
+      ]
+    },
+    {
+      "id": "test_resume_summary_names_the_document_type_instead_of_a_city",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Nora Vale",
+        "Finance Manager",
+        "about Metro City",
+        "What is the document about?",
+        "résumé",
+        "resume"
+      ]
+    },
+    {
+      "id": "test_resume_extractor_does_not_answer_for_an_unrelated_person",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "What company does Theo work for?"
+      ]
+    },
+    {
+      "id": "test_two_hop_person_bridge_wins_over_repeated_project_mentions",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "charter",
+        "The Seabrook retrofit project lead is Elena Varga. The charter does not state her employer.",
+        "delivery",
+        "The Seabrook retrofit cabinet arrived on 6 May 2024.",
+        "change",
+        "The Seabrook retrofit launch date changed to 20 May 2024.",
+        "register",
+        "Elena Varga is employed by Asterfield Engineering.",
+        "supplier",
+        "Asterfield Engineering escalation email is person@example.test.",
+        "Which company employs the Seabrook retrofit project lead?",
+        "What is the escalation email for the company that employs the Seabrook retrofit project lead?",
+        "dense"
+      ]
+    },
+    {
+      "id": "test_date_explanation_cannot_add_an_unsupported_location",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.",
+        "29 February 2024 in Paris [E001]",
+        "replay",
+        "chunk-1",
+        "When did Mira complete the Aurora workshop?"
+      ]
+    },
+    {
+      "id": "test_date_from_updated_metadata_is_not_a_session_anchor",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "When did Mira complete the Aurora workshop?",
+        "Document updated date: 2024-03-01\nMira completed the Aurora workshop yesterday."
+      ]
+    },
+    {
+      "id": "test_supported_field_can_be_answered_in_a_natural_sentence",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Nora works for Cedar Advisory Ltd.",
+        "According to the résumé, Nora works for Cedar Advisory Ltd. [E001]",
+        "replay",
+        "chunk-1",
+        "What company does Nora work for?"
+      ]
+    },
+    {
+      "id": "test_calendar_day_offset_has_an_explicit_dated_event_not_an_estimate",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "The Seabrook control cabinet was delivered on 6 May 2024. An earlier carrier estimate of 2 May 2024 was not the actual delivery date. The installation handover is due exactly 14 calendar days after the actual cabinet delivery date. Count the delivery date as day zero.",
+        "20 May 2024",
+        "What is the Seabrook installation handover deadline, calculated from the actual cabinet delivery?"
+      ]
+    },
+    {
+      "id": "test_recorded_nemotron_answer_passes_citation_and_reasoning_checks_offline",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "index",
+        "response",
+        "responses",
+        "offline-recorded-response",
+        "expected_pattern",
+        "sources",
+        "answer_text",
+        "cited_evidence_ids",
+        "citation_snippets",
+        "evaluation/fixtures/reasoning_provider_replays.json",
+        "text",
+        "question",
+        ":chunk:"
+      ]
+    },
+    {
+      "id": "test_negated_calendar_rule_is_not_a_confirmed_deadline",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "What is the cabinet handover deadline?",
+        "The cabinet was delivered on 6 May 2024. The handover is not due exactly 14 calendar days after the cabinet delivery date."
+      ]
+    },
+    {
+      "id": "test_missing_information_message_scopes_the_gap_to_retrieved_passages",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "retrieved",
+        "full document",
+        "Structured responses require at least one citation.",
+        "What salary is listed?"
+      ]
+    },
+    {
+      "id": "test_document_alias_is_rejected_when_more_than_one_chunk_could_match",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "Nora works for Cedar Advisory.",
+        "Cedar Advisory has a second office.",
+        "Cedar Advisory",
+        "replay"
+      ]
+    },
+    {
+      "id": "test_actual_recorded_retrieval_candidates_retain_the_required_bridge_chain",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "case_id",
+        "hop_two_employer",
+        "hop_three_escalation",
+        "source",
+        "text",
+        "dense",
+        "question",
+        "required_sources",
+        "evaluation/fixtures/reasoning_provider_replays.json",
+        "responses",
+        "retrieved_chunk_ids",
+        "sources",
+        ":chunk:"
+      ]
+    },
+    {
+      "id": "test_chat_date_answer_explains_the_anchored_calculation_without_a_provider",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "app.services.generation.resolve_generation_backend",
+        "Session date: 2024-03-01\nMira completed the Aurora workshop yesterday.",
+        "29 February 2024",
+        "1 March 2024",
+        "yesterday",
+        "A provider must not be used for supported date arithmetic.",
+        "When did Mira complete the Aurora workshop?"
+      ]
+    },
+    {
+      "id": "test_missing_query_alignment_also_explains_the_scope",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "could not derive query-aligned support",
+        "What is the annual salary?",
+        "retrieved",
+        "full document"
+      ]
+    },
+    {
+      "id": "test_missing_field_explanation_preserves_readable_possessive_question",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "What is Nora's annual salary?",
+        "the annual salary",
+        "nora s"
+      ]
+    },
+    {
+      "id": "test_resume_summary_cites_the_chunk_containing_education_and_skills",
+      "origin": "backend/tests/unit/test_reasoning_repairs.py",
+      "inputs_and_expectations": [
+        "EDUCATION\nBachelor of Accounting\nSKILLS\nFinancial reporting",
+        "chunk-2",
+        "EDUCATION",
+        "SKILLS",
+        "What is the document about?"
+      ]
+    },
+    {
+      "id": "test_exact_lookup_preserves_three_connected_chunks_across_documents",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "noise",
+        "person",
+        "Nora Vale works for Meridian Labs.",
+        "company",
+        "Meridian Labs has its headquarters in Elm Harbor.",
+        "city",
+        "Elm Harbor is a city in Canada.",
+        "Lakeside Logistics has its headquarters in Peru.",
+        "Which country is home to the company that employs Nora Vale?"
+      ]
+    },
+    {
+      "id": "test_entity_bridges_do_not_cross_namespace_boundaries",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "person",
+        "Nora Vale works for Meridian Labs.",
+        "foreign",
+        "Meridian Labs has its headquarters in Elm Harbor.",
+        "Which country is home to the company that employs Nora Vale?"
+      ]
+    },
+    {
+      "id": "test_exact_lookup_preserves_three_date_facts_within_evidence_budget",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "start",
+        "When did the Aurora pilot start, expand and end?",
+        "expand",
+        "end",
+        "The Aurora pilot started in January 2023.",
+        "The Aurora pilot expanded in March 2023.",
+        "The Aurora pilot ended in June 2023."
+      ]
+    },
+    {
+      "id": "test_package_evidence_selects_top_fused_hits",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Evidence packaging should select the highest-ranked fused hits first.",
+        "chunk-2",
+        "chunk-1",
+        "chunk-3",
+        "E001",
+        "E002",
+        "sparse",
+        "dense"
+      ]
+    },
+    {
+      "id": "test_package_evidence_reranks_hits_by_query_answerability",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Query-aware packaging should prefer chunks that can directly answer the question.",
+        "What is the name of the resume owner?",
+        "chunk-name",
+        "chunk-experience",
+        "Professional experience: AI Engineer at iCog Labs.",
+        "Samrawit Gebremaryam Bahta\nperson@example.test",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_keeps_single_best_hit_for_field_query_even_with_larger_limit",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Focused field extraction should stay pure instead of packaging multiple distractor chunks.",
+        "What is the name of the person?",
+        "chunk-name",
+        "Samrawit Gebremaryam Bahta\nperson@example.test",
+        "chunk-experience",
+        "PROFESSIONAL EXPERIENCE\nAI Engineer at iCog Labs.",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_keeps_two_supporting_chunks_for_start_end_lookup",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Exact multi-part lookups should keep both supporting chunks when the answer spans them.",
+        "When did the pilot start and end?",
+        "chunk-start",
+        "chunk-end",
+        "Pilot Overview\nIn January 2025, the city of Lydon launched the electric van pilot.",
+        "Pilot Overview",
+        "pilot-overview",
+        "section_body",
+        "Pilot Overview\nThe pilot lasted for six months and ended in June 2025.",
+        "chunk-other",
+        "Recommendations\nExpand the program in 2026.",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_renders_stable_prompt_context",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Evidence packages should render a stable prompt context for generation.",
+        "[E001] chunk_id=chunk-9",
+        "chunk_index=3",
+        "sources=dense,sparse",
+        "chunk_role=body",
+        "text for chunk-9",
+        "chunk-9"
+      ]
+    },
+    {
+      "id": "test_package_evidence_handles_empty_retrieval_bundle",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Empty retrieval bundles should yield an empty evidence package."
+      ]
+    },
+    {
+      "id": "test_package_evidence_prefers_diverse_chunks_for_dataset_summary",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Dataset summaries should keep complementary chunks instead of adjacent near-duplicates.",
+        "What is the dataset about?",
+        "doc-a-header",
+        "doc-b-header",
+        "Dataset A overview and introduction.",
+        "doc-a-next",
+        "Dataset A second chunk with similar overview wording.",
+        "Dataset B introduction with skills and experience sections.",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_keeps_supporting_chunks_for_single_document_summary",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Single-document summaries should keep the lead chunk and a supporting topic chunk.",
+        "What is the dataset about?",
+        "doc-header",
+        "doc-intro",
+        "Explainable AI in Software Engineering",
+        "Introduction\nThis paper examines how explainable AI methods help software teams debug and validate AI-enabled systems.",
+        "doc-later",
+        "Methods, Technologies, and Tools\nCaptum, InterpretML, and the What-If Tool are discussed.",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_keeps_complementary_list_chunks",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "List-style questions may keep adjacent chunks when they add complementary categories.",
+        "What are the technical skills?",
+        "skills-primary",
+        "skills-adjacent",
+        "TECHNICAL SKILLS\nProgramming Languages: Python, Go, TypeScript",
+        "TECHNICAL SKILLS",
+        "technical-skills",
+        "section_header",
+        "TECHNICAL SKILLS\nFrameworks: FastAPI, React, Next.js",
+        "section_list",
+        "skills-other-doc",
+        "TOOLS\nDocker, GitHub, Elasticsearch",
+        "TOOLS",
+        "tools",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_prioritizes_explicit_sections_but_preserves_bounded_context",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Collection questions should prefer real sections over incidental sentence-level mentions.",
+        "What is her skill?",
+        "skills-section",
+        "awards-narrative",
+        "Enhanced skills in advanced ICT and Artificial intelligence through targeted workshops.",
+        "TECHNICAL SKILLS\nProgramming Languages: Python, Go, TypeScript\nFrameworks: FastAPI, React, Next.js",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_keeps_same_section_action_context",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Action questions should keep nearby same-section responsibility chunks together.",
+        "What did she do at iCog Labs?",
+        "exp-header",
+        "exp-next",
+        "AI Engineer\niCog Labs\nArchitected grounded retrieval systems.",
+        "PROFESSIONAL EXPERIENCE",
+        "professional-experience",
+        "section_body",
+        "Enhanced neural mining workflows and improved visualization modules.",
+        "section_list",
+        "other-doc",
+        "PROJECTS\nBuilt a travel assistant using agents.",
+        "PROJECTS",
+        "projects",
+        "section_header",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_enterprise_keeps_contrasting_comparison_support",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Enterprise packaging should keep a comparison anchor from the contrasting option.",
+        "Compare option A and option B deployment costs and staffing.",
+        "option-a-cost",
+        "option-b-cost",
+        "option-a-details",
+        "Option A deployment cost is $400 per month with 99.9% uptime.",
+        "Deployment Option A",
+        "deployment-option-a",
+        "section_body",
+        "Option A needs two engineers for weekend support coverage.",
+        "section_list",
+        "Option B deployment cost is $520 per month and needs one engineer.",
+        "Deployment Option B",
+        "deployment-option-b",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_package_evidence_enterprise_keeps_three_exact_support_chunks_for_multi_part_lookup",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "Enterprise exact packaging may keep three answer-bearing chunks for one multi-part lookup.",
+        "When did the pilot start, when were the charging stations installed, and when did the pilot end?",
+        "pilot-start",
+        "charger-installation",
+        "pilot-end",
+        "Pilot Overview\nThe pilot started in March 2025.",
+        "Pilot Overview",
+        "pilot-overview",
+        "section_body",
+        "Charging Infrastructure\nThe charging stations were installed in April 2025.",
+        "Charging Infrastructure",
+        "charging-infrastructure",
+        "Pilot Overview\nThe pilot ended in July 2025 after the final review.",
+        "dense",
+        "sparse"
+      ]
+    },
+    {
+      "id": "test_role_list_preserves_other_sections_of_the_same_resume_within_budget",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "earlier",
+        "lead",
+        "What are the roles Nora has worked on? Please explain what she did in each role.",
+        "Nora Vale, AI Engineering Lead at Cedar. Led a team building an inference platform.",
+        "Junior Back-End Developer at River Systems. Built REST APIs and database indexes.",
+        "project",
+        "Projects: built a grounded document search application."
+      ]
+    },
+    {
+      "id": "test_collection_keeps_adjacent_work_history_ahead_of_distant_projects",
+      "origin": "backend/tests/unit/test_evidence.py",
+      "inputs_and_expectations": [
+        "earlier",
+        "lead",
+        "What are the roles Nora has worked on? Please explain what she did in each role.",
+        "Nora Vale: AI Engineering Lead at Cedar.",
+        "project",
+        "Roles in AI Research Assistant projects include semantic search.",
+        "skills",
+        "Skills: Python, machine learning and API development roles.",
+        "Junior Back-End Developer at River Systems. Built REST APIs and database indexes."
+      ]
+    },
+    {
+      "id": "test_one_complete_source_is_not_downgraded_by_rank_or_citation_count",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "The handover owner is Nora Vale.",
+        "The handover owner is Nora Vale. [E001]",
+        "passed",
+        "grounded",
+        "irrelevant",
+        "E002",
+        "Unrelated parking instructions."
+      ]
+    },
+    {
+      "id": "test_a_low_rank_is_not_proof_that_a_literal_answer_is_unsupported",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "The handover owner is Nora Vale.",
+        "passed",
+        "grounded",
+        "Nora Vale [E001]"
+      ]
+    },
+    {
+      "id": "test_summary_can_explain_one_source_despite_other_retrieved_material",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Nora manages the delivery schedule. She reviews the inspection records. She coordinates the receiving team. The receiving team checks the serial number and packaging before accepting delivery. Purchasing retains the goods received note and inspection photographs. The installation supervisor completes the internal sign-off before handover. The service desk retains the approved rollback instructions. The quality manager archives the final acceptance checklist. The revised launch date takes precedence over the original charter target. This process keeps the delivery and acceptance records available to the operations team.",
+        "Unrelated parking instructions.",
+        " [E001]",
+        "Summarize the document."
+      ]
+    },
+    {
+      "id": "test_supported_event_explanation_is_not_rejected_for_two_sentences",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "The team completed the acceptance review. The operations manager accepted the alarm routing and operator training notes.",
+        "What happened during the acceptance review?",
+        " [E001]"
+      ]
+    },
+    {
+      "id": "test_local_resume_summary_expands_with_cited_responsibilities",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Nora Vale: Finance Manager\nWORK EXPERIENCE\nFinance Manager: Cedar Advisory Ltd\n03/2023 - Present\nResponsible for preparing quarterly accounts and reviewing budget variances. General Accountant: River Data Centre PLC\n05/2022 - Present\nPrepared monthly reconciliations and processed payroll.\nEDUCATION\nBachelor of Accounting\nSKILLS\nFinancial reporting",
+        "Cedar Advisory",
+        "River Data Centre",
+        "quarterly accounts",
+        "monthly reconciliations",
+        "Present",
+        "What is the document about?"
+      ]
+    },
+    {
+      "id": "test_expansion_does_not_turn_a_negated_duty_into_a_responsibility",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Nora Vale: Finance Manager\nWORK EXPERIENCE\nFinance Manager: Cedar Advisory Ltd\n03/2023 - Present\nNot responsible for processing payroll.\nEDUCATION\nAccounting",
+        "Listed responsibilities: responsible for processing payroll",
+        "Cedar Advisory",
+        "What is the document about?"
+      ]
+    },
+    {
+      "id": "test_conversational_lookup_can_paraphrase_without_an_allowed_word_list",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Nora Vale is responsible for approving procurement requests.",
+        "Nora Vale handles purchasing approvals. [E001]",
+        "Who approves procurement requests?"
+      ]
+    },
+    {
+      "id": "test_boolean_answer_can_explain_without_starting_with_yes_or_no",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Nora Vale manages payroll processing.",
+        "The résumé confirms that Nora Vale handles payroll. [E001]",
+        "Does Nora handle payroll?"
+      ]
+    },
+    {
+      "id": "test_uppercase_factual_values_are_not_rejected_as_headings",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "The accounting tool is SAP.",
+        "SAP [E001]",
+        "chunk-1",
+        "SAP",
+        "Which accounting tool is used?"
+      ]
+    },
+    {
+      "id": "test_citation_can_span_adjacent_overlapping_source_chunks",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Cedar builds a grounded search platform. It combines sparse and dense retrieval.",
+        "It combines sparse and dense retrieval. Nora maintains the application backend.",
+        "[E001]",
+        "Cedar builds a search platform maintained by Nora. [E002]",
+        "chunk-1",
+        "chunk-2",
+        "E002",
+        "Cedar builds a grounded search platform. It combines sparse and dense retrieval. Nora maintains the application backend."
+      ]
+    },
+    {
+      "id": "test_cross_chunk_quote_does_not_bridge_missing_or_foreign_sources",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Cedar builds a grounded search platform. It combines sparse and dense retrieval.",
+        "It combines sparse and dense retrieval. Nora maintains the application backend.",
+        "Nora maintains Cedar. [E002]",
+        "chunk-2",
+        "Cedar builds a grounded search platform. It combines sparse and dense retrieval. Nora maintains the application backend."
+      ]
+    },
+    {
+      "id": "test_cross_chunk_quote_can_repeat_the_input_overlap_without_inventing_a_quote",
+      "origin": "backend/tests/unit/test_answer_policy.py",
+      "inputs_and_expectations": [
+        "Cedar builds a grounded search platform. It combines sparse and dense retrieval.",
+        "It combines sparse and dense retrieval. Nora maintains the application backend.",
+        "Nora maintains the search platform. [E002]",
+        "chunk-2",
+        "E002"
+      ]
+    }
+  ],
+  "contact_examples": "Email and phone samples use reserved synthetic placeholders."
+}
