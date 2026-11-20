@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     openai_base_url: AnyHttpUrl = "https://api.openai.com/v1"
     openai_model: str = "gpt-4.1-mini"
     openai_timeout_seconds: int = 30
+    openrouter_free_only: bool = False
     provider_max_retries: int = 2
     provider_retry_backoff_ms: int = 250
     qdrant_url: AnyHttpUrl = "http://localhost:6333"
