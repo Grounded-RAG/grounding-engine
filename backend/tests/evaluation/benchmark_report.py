@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections import defaultdict
+from collections import Counter, defaultdict
 from math import ceil
 from pathlib import Path
 from statistics import mean
@@ -69,6 +69,12 @@ def render_markdown_report(summary: dict[str, object], results: list[BenchmarkRe
         "",
         f"Total results: {summary.get('total_results', 0)}",
         "",
+        "Fixture replay uses simulated retrieval and may compose answers from answer keys. "
+        "Local pipeline runs use real evidence selection and local generation on supplied candidates, "
+        "without live retrieval, external providers, or trace persistence. "
+        "Neither mode measures deployed latency or cost. The RAGAS column is a token-overlap "
+        "heuristic, not the RAGAS library or an independent quality judge.",
+        "",
         "## Variant Summary",
         "",
         "| Variant | RAGAS | Recall@5 | Faithfulness | Citation Accuracy | Temporal Accuracy | P95 Latency | Cost |",
@@ -94,6 +100,30 @@ def render_markdown_report(summary: dict[str, object], results: list[BenchmarkRe
                 )
                 + " |"
             )
+
+    lines.extend([
+        "",
+        "## Execution Diagnostics",
+        "",
+        "Degraded responses can contain useful partial answers; degradation is not a refusal rate.",
+        "",
+        "| Variant | Execution modes | Errors | Degraded | Reasons | Mean stage times (ms) |",
+        "|---|---|---:|---:|---|---|",
+    ])
+    if isinstance(variants, dict):
+        for variant, metrics in variants.items():
+            if not isinstance(metrics, dict):
+                continue
+            lines.append(
+                f"| {variant} | {metrics.get('execution_modes', {})} | "
+                f"{metrics.get('error_count', 0)} | {metrics.get('degraded_count', 0)} | "
+                f"{metrics.get('degraded_reasons', {})} | {metrics.get('mean_stage_latencies_ms', {})} |"
+            )
+    errors = [result for result in results or [] if result.error is not None]
+    if errors:
+        lines.extend(["", "### Execution Errors", ""])
+        for result in errors:
+            lines.append(f"- {result.variant} / {result.query_id}: {result.error}")
 
     lines.extend([
         "",
@@ -162,6 +192,19 @@ def _summarize_results(results: list[BenchmarkResult]) -> dict[str, object]:
     }
     return {
         "count": len(results),
+        "execution_modes": dict(Counter(result.execution_mode for result in results)),
+        "error_count": sum(result.error is not None for result in results),
+        "degraded_count": sum(result.behavior.degraded for result in results),
+        "degraded_reasons": dict(Counter(
+            reason for result in results for reason in set(result.behavior.degraded_reasons)
+        )),
+        "mean_stage_latencies_ms": {
+            stage: _avg(getattr(result.performance, stage) for result in results)
+            for stage in (
+                "retrieval_ms", "evidence_packaging_ms", "answering_ms",
+                "verification_ms", "trace_persistence_ms",
+            )
+        },
         "precision_at_k": _avg(result.metrics.precision_at_k for result in results),
         "recall_at_k": _avg(result.metrics.recall_at_k for result in results),
         "mrr": _avg(result.metrics.mrr for result in results),
@@ -229,6 +272,8 @@ def _percentile(values: list[int], percentile: float) -> int:
 
 
 def _main_failure(results: list[BenchmarkResult]) -> str:
+    if any(result.error is not None for result in results):
+        return "execution_error"
     if _avg(result.metrics.recall_at_k for result in results) < 0.8:
         return "low_recall"
     if _avg(result.metrics.faithfulness for result in results) < 0.85:

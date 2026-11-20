@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Protocol
-from uuid import UUID
+from uuid import NAMESPACE_URL, UUID, uuid5
 
 from tests.evaluation.benchmark_schema import (
     BenchmarkBehavior,
@@ -68,6 +68,7 @@ class FixtureReplayVariant:
         degraded = case.expected_behavior == "abstain" and not evidence
 
         result = BenchmarkResult(
+            execution_mode="fixture_replay",
             run_id=run_id,
             variant=self.name,
             query_id=case.id,
@@ -151,6 +152,83 @@ class FixtureReplayVariant:
 
 
 @dataclass(frozen=True)
+class LocalPipelineVariant:
+    """Exercise production selection/generation on fixture candidates, without services."""
+
+    name: str = "standard_local_pipeline"
+
+    async def run(
+        self, *, case: BenchmarkCase, run_id: str,
+        context: BenchmarkExecutionContext | None = None,
+    ) -> BenchmarkResult:
+        from app.core.llm_client import GroundedGenerationError, generate_grounded_draft
+        from app.pipeline.contracts import FusedRetrievedChunk
+        from app.services.evidence import package_evidence
+        from app.services.response_shaping import shape_degraded_response, shape_grounded_response
+        from app.services.retrieval import RetrievalBundle
+
+        started_at = time.perf_counter()
+        scope_id = uuid5(NAMESPACE_URL, f"benchmark:{case.id}")
+        hits = [
+            FusedRetrievedChunk(
+                chunk_id=str(chunk["chunk_id"]), tenant_id=scope_id,
+                namespace_id=scope_id,
+                document_id=uuid5(scope_id, str(chunk.get("document_id", "document"))),
+                chunk_index=int(chunk.get("chunk_index", index)),
+                text=str(chunk.get("text", "")),
+                fused_score=float(chunk.get("score", 1 / (61 + index))),
+                sources=("fixture_candidate",),
+                section_title=chunk.get("section_title"),
+                section_slug=chunk.get("section_slug"),
+                chunk_role=str(chunk.get("chunk_role", "body")),
+                starts_with_heading=bool(chunk.get("starts_with_heading", False)),
+                is_list_block=bool(chunk.get("is_list_block", False)),
+            )
+            for index, chunk in enumerate(case.candidate_chunks)
+        ]
+        package = package_evidence(
+            RetrievalBundle(sparse_hits=[], dense_hits=[], fused_hits=hits),
+            query_text=case.query,
+        )
+        evidence_ms = int((time.perf_counter() - started_at) * 1000)
+        answering_started = time.perf_counter()
+        generation_failure: str | None = None
+        try:
+            draft = generate_grounded_draft(query_text=case.query, evidence_package=package)
+        except GroundedGenerationError as exc:
+            generation_failure = str(exc)
+            response = shape_degraded_response(reason="INSUFFICIENT_SUPPORT")
+        else:
+            response = shape_grounded_response(draft=draft, evidence_package=package)
+        result = BenchmarkResult(
+            run_id=run_id, variant=self.name, query_id=case.id, query=case.query,
+            answer=response.answer, execution_mode="local_pipeline",
+            diagnostics={
+                "generation_failure": generation_failure,
+                "candidate_source": "fixture",
+                "missing_document_id_policy": "single_document_per_case",
+            },
+            retrieved_chunk_ids=[hit.chunk_id for hit in hits],
+            selected_evidence_ids=package.selected_evidence_ids,
+            retrieved_chunks=[hit.text for hit in hits],
+            citations=[citation.model_dump(mode="json") for citation in response.citations],
+            performance=BenchmarkPerformance(
+                evidence_packaging_ms=evidence_ms,
+                answering_ms=int((time.perf_counter() - answering_started) * 1000),
+                total_latency_ms=int((time.perf_counter() - started_at) * 1000),
+            ),
+            behavior=BenchmarkBehavior(
+                degraded=response.verification_status == "degraded",
+                degraded_reasons=list(response.degraded_reasons),
+            ),
+            query_type=case.query_type, difficulty=case.difficulty,
+            domain=case.domain, suite=case.suite,
+        )
+        result.metrics = await calculate_benchmark_metrics(case, result)
+        return result
+
+
+@dataclass(frozen=True)
 class LiveNaiveDenseVariant:
     """Database/vector-store-backed Naive RAG variant."""
 
@@ -176,6 +254,7 @@ class LiveNaiveDenseVariant:
         )
         chunks = list(output.get("chunks", []))
         result = BenchmarkResult(
+            execution_mode="live",
             run_id=run_id,
             variant=self.name,
             query_id=case.id,
@@ -232,6 +311,7 @@ class LiveStandardHybridVariant:
         token_usage = dict(trace.token_usage or {})
         citations = list(trace.citations or [])
         result = BenchmarkResult(
+            execution_mode="live",
             run_id=run_id,
             variant=self.name,
             query_id=case.id,
@@ -379,6 +459,7 @@ def get_live_variants() -> dict[str, BenchmarkVariant]:
 
 def get_variants(*, include_live: bool = False) -> dict[str, BenchmarkVariant]:
     variants = get_fixture_variants()
+    variants["standard_local_pipeline"] = LocalPipelineVariant()
     if include_live:
         variants.update(get_live_variants())
     return variants

@@ -119,6 +119,8 @@ class BenchmarkResult:
     domain: str = "unknown"
     suite: str = "default"
     error: str | None = None
+    execution_mode: str = "unknown"
+    diagnostics: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
