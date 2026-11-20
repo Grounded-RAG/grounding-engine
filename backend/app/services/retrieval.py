@@ -15,20 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.config import get_settings
 from app.core.reranker import RerankerError, resolve_retrieval_reranker
 from app.core.telemetry import get_logger
-from app.core.query_analysis import (
-    QueryPlan,
-    build_query_plan,
-    has_strong_intent_signal,
-    is_action_query,
-    is_collection_query,
-    is_comparison_query,
-    is_count_query,
-    is_dataset_summary_query,
-    is_entity_context_query,
-    is_field_extraction_query,
-    score_text_against_query,
-    tokenize_meaningful_terms,
-)
+from app.core.query_analysis import QueryPlan, build_query_plan
 from app.core.embeddings import EmbeddingError, embed_texts
 from app.models import Document, DocumentChunkRecord, ExecutionTier, FreshnessProfile
 from app.core.qdrant_client import VectorStoreError, search_dense_points
@@ -52,139 +39,10 @@ class RetrievalBundle:
     debug: dict[str, object] | None = None
 
 
-def _query_term_coverage_score(*, text: str, query_plan: QueryPlan) -> float:
-    """Reward chunks that cover more of the query's meaningful vocabulary."""
-
-    profile = query_plan.profile
-    text_terms = tokenize_meaningful_terms(text)
-    if not text_terms:
-        return 0.0
-
-    direct_overlap = len(set(profile.terms) & text_terms)
-    expanded_overlap = len(set(profile.expanded_terms) & text_terms)
-    score = direct_overlap * 3.5 + max(expanded_overlap - direct_overlap, 0) * 1.25
-
-    normalized_text = " ".join(text.lower().split())
-    for attribute in profile.attribute_terms:
-        if attribute in normalized_text:
-            score += 3.0
-    return score
-
-
-def _section_match_bonus(
-    *,
-    section_title: str | None,
-    section_slug: str | None,
-    chunk_role: str,
-    chunk_index: int,
-    query_plan: QueryPlan,
-) -> float:
-    """Reward chunks whose structural metadata aligns with the query."""
-
-    profile = query_plan.profile
-    section_fragments = [
-        fragment
-        for fragment in (
-            section_title,
-            section_slug.replace("-", " ") if section_slug else None,
-            chunk_role.replace("_", " "),
-        )
-        if fragment
-    ]
-    if not section_fragments:
-        if is_dataset_summary_query(profile) and chunk_role == "document_header":
-            return 4.0
-        return 0.0
-
-    section_terms = tokenize_meaningful_terms(" ".join(section_fragments))
-    overlap = len(set(profile.expanded_terms) & section_terms)
-    score = overlap * 4.0
-
-    if is_collection_query(profile) and overlap > 0:
-        score += 6.5 if chunk_role == "section_header" else 4.5 if chunk_role == "section_list" else 2.5
-    elif is_field_extraction_query(profile) and overlap > 0:
-        score += 4.0
-    elif is_dataset_summary_query(profile) and chunk_role == "document_header":
-        score += 4.0
-
-    if chunk_role == "section_header":
-        score += 2.0
-    if section_title and chunk_index <= 1 and is_field_extraction_query(profile):
-        score += 1.0
-    return score
-
-
-def _intent_bonus_for_hit(*, hit: FusedRetrievedChunk, query_plan: QueryPlan) -> float:
-    """Apply stronger intent-focused bonuses and penalties after hybrid fusion."""
-
-    profile = query_plan.profile
-    strong_intent = has_strong_intent_signal(hit.text, profile=profile)
-    line_count = len([line for line in hit.text.splitlines() if line.strip()])
-    structured = ":" in hit.text or line_count >= 2
-
-    if is_field_extraction_query(profile) and not is_collection_query(profile):
-        return 10.0 if strong_intent else -5.0
-    if is_action_query(profile):
-        if strong_intent and structured:
-            return 9.0
-        if strong_intent:
-            return 4.5
-        return -3.0
-    if is_comparison_query(profile):
-        if strong_intent and structured:
-            return 8.0
-        if strong_intent:
-            return 3.5
-        return -2.0
-    if is_entity_context_query(profile):
-        return 7.0 if strong_intent else -2.5
-    if is_count_query(profile):
-        if strong_intent and structured:
-            return 8.0
-        if strong_intent:
-            return 3.5
-        return -3.0
-    if is_collection_query(profile):
-        if strong_intent and structured:
-            return 8.0
-        if strong_intent:
-            return 3.0
-        return -6.0
-    if is_dataset_summary_query(profile):
-        if strong_intent:
-            return 4.0
-        if hit.chunk_index <= 1:
-            return 2.5
-    return 0.0
-
-
 def _coerce_uuid(value: UUID | str) -> UUID:
     """Coerce UUID-like payload values into UUID instances."""
 
     return value if isinstance(value, UUID) else UUID(str(value))
-
-
-def _query_prefers_freshness(query_plan: QueryPlan) -> bool:
-    """Return whether the query explicitly asks for newer or current evidence."""
-
-    freshness_terms = {
-        "current",
-        "latest",
-        "new",
-        "newer",
-        "recent",
-        "update",
-        "updated",
-        "version",
-    }
-    profile = query_plan.profile
-    if set(profile.terms) & freshness_terms:
-        return True
-    if set(profile.attribute_terms) & freshness_terms:
-        return True
-    if set(profile.context_terms) & freshness_terms:
-        return True
-    return False
 
 
 def _freshness_boost_weight(freshness_profile: FreshnessProfile) -> float:
@@ -251,14 +109,13 @@ async def _apply_enterprise_freshness_scoring(
     execution_tier: ExecutionTier,
     freshness_profile: FreshnessProfile,
 ) -> list[FusedRetrievedChunk]:
-    """Prefer newer evidence when the Enterprise query explicitly needs freshness."""
+    """Apply the namespace freshness policy uniformly, without question keywords."""
 
     settings = get_settings()
     if (
         execution_tier is not ExecutionTier.ENTERPRISE
         or not getattr(settings, "enterprise_temporal_scoring_enabled", True)
         or not fused_hits
-        or not _query_prefers_freshness(query_plan)
     ):
         return fused_hits, {
             "applied": False,
@@ -296,9 +153,8 @@ async def _apply_enterprise_freshness_scoring(
         if freshness_timestamp is None:
             rescored_hits.append(hit)
             continue
-        freshness_ratio = (
-            (freshness_timestamp.timestamp() - oldest_timestamp)
-            / (newest_timestamp - oldest_timestamp)
+        freshness_ratio = (freshness_timestamp.timestamp() - oldest_timestamp) / (
+            newest_timestamp - oldest_timestamp
         )
         rescored_hits.append(
             replace(
@@ -486,10 +342,7 @@ def _dedupe_retrieval_hits(hits: list[RetrievedChunk]) -> list[RetrievedChunk]:
             hit.chunk_id,
         ),
     )
-    return [
-        replace(hit, rank=index)
-        for index, hit in enumerate(ordered_hits, start=1)
-    ]
+    return [replace(hit, rank=index) for index, hit in enumerate(ordered_hits, start=1)]
 
 
 def fuse_retrieval_hits(
@@ -547,48 +400,6 @@ def fuse_retrieval_hits(
     if limit is None:
         return fused_hits
     return fused_hits[:limit]
-
-
-def _rerank_fused_hits_for_query(
-    fused_hits: list[FusedRetrievedChunk],
-    *,
-    query_plan: QueryPlan,
-    limit: int,
-) -> list[FusedRetrievedChunk]:
-    """Rerank fused hits by query answerability before the final top-k cut."""
-
-    if not fused_hits:
-        return []
-
-    profile = query_plan.profile
-    top_fused_score = max(hit.fused_score for hit in fused_hits) or 1.0
-
-    reranked = sorted(
-        fused_hits,
-        key=lambda hit: (
-            -(
-                (hit.fused_score / top_fused_score) * 8.5
-                + score_text_against_query(
-                    hit.text,
-                    profile=profile,
-                    chunk_index=hit.chunk_index,
-                )
-                + _query_term_coverage_score(text=hit.text, query_plan=query_plan)
-                + _section_match_bonus(
-                    section_title=hit.section_title,
-                    section_slug=hit.section_slug,
-                    chunk_role=hit.chunk_role,
-                    chunk_index=hit.chunk_index,
-                    query_plan=query_plan,
-                )
-                + _intent_bonus_for_hit(hit=hit, query_plan=query_plan)
-                + len(hit.sources) * 0.9
-            ),
-            hit.chunk_index,
-            hit.chunk_id,
-        ),
-    )
-    return reranked[:limit]
 
 
 async def _apply_enterprise_reranker(
@@ -695,34 +506,15 @@ async def _fetch_supporting_context_hits(
     if not fused_hits:
         return []
 
-    profile = query_plan.profile
     target_indexes_by_doc: dict[UUID, set[int]] = {}
-    target_sections_by_doc: dict[UUID, set[str]] = {}
     doc_priority_scores: dict[UUID, float] = {}
-
     for hit in fused_hits[:5]:
         doc_priority_scores[hit.document_id] = max(
-            doc_priority_scores.get(hit.document_id, 0.0),
-            hit.fused_score,
+            doc_priority_scores.get(hit.document_id, 0), hit.fused_score
         )
-        target_indexes = target_indexes_by_doc.setdefault(hit.document_id, set())
-        target_indexes.update(
-            index
-            for index in (hit.chunk_index - 1, hit.chunk_index, hit.chunk_index + 1)
-            if index >= 0
+        target_indexes_by_doc.setdefault(hit.document_id, set()).update(
+            index for index in (hit.chunk_index - 1, hit.chunk_index + 1) if index >= 0
         )
-        if hit.section_slug and (
-            is_collection_query(profile)
-            or (
-                is_field_extraction_query(profile)
-                and hit.chunk_role in {"section_header", "section_body", "section_list"}
-            )
-        ):
-            target_sections_by_doc.setdefault(hit.document_id, set()).add(hit.section_slug)
-
-    if is_field_extraction_query(profile):
-        for document_id in list(target_indexes_by_doc)[:3]:
-            target_indexes_by_doc[document_id].update({0, 1})
 
     clauses = [
         (
@@ -732,14 +524,6 @@ async def _fetch_supporting_context_hits(
         for document_id, indexes in target_indexes_by_doc.items()
         if indexes
     ]
-    clauses.extend(
-        (
-            (DocumentChunkRecord.doc_id == document_id)
-            & (DocumentChunkRecord.section_slug.in_(sorted(section_slugs)))
-        )
-        for document_id, section_slugs in target_sections_by_doc.items()
-        if section_slugs
-    )
     if not clauses:
         return []
 
@@ -750,7 +534,9 @@ async def _fetch_supporting_context_hits(
             DocumentChunkRecord.namespace_id == namespace_id,
             or_(*clauses),
         )
-        .order_by(DocumentChunkRecord.doc_id.asc(), DocumentChunkRecord.chunk_index.asc())
+        .order_by(
+            DocumentChunkRecord.doc_id.asc(), DocumentChunkRecord.chunk_index.asc()
+        )
     )
 
     try:
@@ -775,12 +561,6 @@ async def _fetch_supporting_context_hits(
         row_is_list_block = bool(getattr(row, "is_list_block", False))
         doc_score = doc_priority_scores.get(row_doc_id, 0.0)
         proximity_score = 0.72
-        if row_chunk_index <= 1 and is_field_extraction_query(profile):
-            proximity_score = 0.9
-        if row_section_slug and row_section_slug in target_sections_by_doc.get(row_doc_id, set()):
-            proximity_score = max(proximity_score, 0.88)
-            if row_chunk_role in {"section_header", "section_list"}:
-                proximity_score = max(proximity_score, 0.94)
 
         supplemental_hits.append(
             FusedRetrievedChunk(
@@ -791,12 +571,7 @@ async def _fetch_supporting_context_hits(
                 chunk_index=row_chunk_index,
                 text=getattr(row, "chunk_text"),
                 fused_score=max(doc_score * proximity_score, 0.0001),
-                sources=(
-                    ("section_context",)
-                    if row_section_slug
-                    and row_section_slug in target_sections_by_doc.get(row_doc_id, set())
-                    else ("context",)
-                ),
+                sources=("context",),
                 section_title=row_section_title,
                 section_slug=row_section_slug,
                 chunk_role=row_chunk_role,
@@ -806,52 +581,6 @@ async def _fetch_supporting_context_hits(
         )
 
     return supplemental_hits
-
-
-async def _fetch_namespace_lead_chunks(
-    *,
-    session: AsyncSession,
-    tenant_id: UUID,
-    namespace_id: UUID,
-    limit: int,
-) -> list[FusedRetrievedChunk]:
-    """Fetch leading chunks across the namespace for broad dataset-summary questions."""
-
-    statement = (
-        select(DocumentChunkRecord)
-        .where(
-            DocumentChunkRecord.tenant_id == tenant_id,
-            DocumentChunkRecord.namespace_id == namespace_id,
-            DocumentChunkRecord.chunk_index <= 1,
-        )
-        .order_by(DocumentChunkRecord.doc_id.asc(), DocumentChunkRecord.chunk_index.asc())
-        .limit(limit)
-    )
-
-    try:
-        result = await session.execute(statement)
-    except SQLAlchemyError as exc:
-        raise RetrievalError("Dataset summary retrieval failed.") from exc
-
-    rows = result.scalars() if hasattr(result, "scalars") else []
-    return [
-        FusedRetrievedChunk(
-            chunk_id=getattr(row, "chunk_id"),
-            tenant_id=getattr(row, "tenant_id"),
-            namespace_id=getattr(row, "namespace_id"),
-            document_id=getattr(row, "doc_id"),
-            chunk_index=int(getattr(row, "chunk_index")),
-            text=getattr(row, "chunk_text"),
-            fused_score=1.0 if int(getattr(row, "chunk_index")) == 0 else 0.85,
-            sources=("summary_context",),
-            section_title=getattr(row, "section_title", None),
-            section_slug=getattr(row, "section_slug", None),
-            chunk_role=getattr(row, "chunk_role", "body"),
-            starts_with_heading=bool(getattr(row, "starts_with_heading", False)),
-            is_list_block=bool(getattr(row, "is_list_block", False)),
-        )
-        for row in rows
-    ]
 
 
 async def retrieve_hybrid_candidates(
@@ -875,7 +604,6 @@ async def retrieve_hybrid_candidates(
         final_limit * settings.retrieval_overfetch_factor,
     )
     plan = query_plan or build_query_plan(query_text)
-    profile = plan.profile
 
     sparse_hits: list[RetrievedChunk] = []
     dense_hits: list[RetrievedChunk] = []
@@ -931,31 +659,15 @@ async def retrieve_hybrid_candidates(
     )
     if supporting_hits:
         fused_hits = list(fused_hits) + supporting_hits
-    if is_dataset_summary_query(profile):
-        summary_hits = await _fetch_namespace_lead_chunks(
-            session=session,
-            tenant_id=tenant_id,
-            namespace_id=namespace_id,
-            limit=max(final_limit, settings.evidence_package_limit * 2),
-        )
-        if profile.document_reference_rank is not None:
-            target_index = profile.document_reference_rank - 1
-            adjusted_summary_hits: list[FusedRetrievedChunk] = []
-            for index, hit in enumerate(summary_hits):
-                scale = 1.5 if index == target_index else 0.75
-                adjusted_summary_hits.append(
-                    replace(hit, fused_score=max(hit.fused_score * scale, 0.0001))
-                )
-            summary_hits = adjusted_summary_hits
-        existing_chunk_ids = {hit.chunk_id for hit in fused_hits}
-        fused_hits = list(fused_hits) + [
-            hit for hit in summary_hits if hit.chunk_id not in existing_chunk_ids
-        ]
-    fused_hits = _rerank_fused_hits_for_query(
+    fused_hits = sorted(
         fused_hits,
-        query_plan=plan,
-        limit=max(final_limit, settings.enterprise_reranker_candidate_limit),
-    )
+        key=lambda hit: (
+            -hit.fused_score,
+            str(hit.document_id),
+            hit.chunk_index,
+            hit.chunk_id,
+        ),
+    )[: max(final_limit, settings.enterprise_reranker_candidate_limit)]
     fused_hits, freshness_debug = await _apply_enterprise_freshness_scoring(
         fused_hits,
         session=session,

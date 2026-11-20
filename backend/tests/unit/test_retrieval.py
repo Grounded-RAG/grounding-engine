@@ -396,7 +396,7 @@ async def test_retrieve_hybrid_candidates_runs_dense_path_only_when_sparse_disab
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_reranks_for_answerable_name_query(monkeypatch) -> None:
+async def test_retrieve_hybrid_candidates_uses_rrf_without_name_question_boosts(monkeypatch) -> None:
     """Hybrid retrieval should surface more directly answerable chunks for field-style questions."""
 
     tenant_id = uuid.uuid4()
@@ -477,11 +477,12 @@ async def test_retrieve_hybrid_candidates_reranks_for_answerable_name_query(monk
         limit=4,
     )
 
-    assert bundle.fused_hits[0].chunk_id == "chunk-name"
+    assert bundle.fused_hits[0].chunk_id == "chunk-experience"
+    assert "chunk-name" in {hit.chunk_id for hit in bundle.fused_hits}
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_recovers_header_context_from_relevant_document(
+async def test_retrieve_hybrid_candidates_keeps_context_below_direct_search_hits(
     monkeypatch,
 ) -> None:
     """Header chunks from a relevant document should be recoverable even when initial hits miss them."""
@@ -566,11 +567,12 @@ async def test_retrieve_hybrid_candidates_recovers_header_context_from_relevant_
         limit=4,
     )
 
-    assert bundle.fused_hits[0].chunk_id == "chunk-header"
+    assert bundle.fused_hits[0].chunk_id == "chunk-experience"
+    assert "chunk-header" in {hit.chunk_id for hit in bundle.fused_hits}
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_supports_dataset_summary_queries(monkeypatch) -> None:
+async def test_retrieve_hybrid_candidates_does_not_inject_namespace_sources_for_summary_wording(monkeypatch) -> None:
     """Dataset-summary questions should be able to use leading namespace chunks even without lexical hits."""
 
     tenant_id = uuid.uuid4()
@@ -623,7 +625,7 @@ async def test_retrieve_hybrid_candidates_supports_dataset_summary_queries(monke
         limit=4,
     )
 
-    assert [hit.chunk_id for hit in bundle.fused_hits[:2]] == ["chunk-header", "chunk-skills"]
+    assert bundle.fused_hits == []
 
 
 @pytest.mark.asyncio()

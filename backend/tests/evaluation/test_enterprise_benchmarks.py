@@ -132,7 +132,9 @@ def _multi_part_bundle() -> RetrievalBundle:
     )
 
 
-def test_enterprise_benchmarks_show_planning_and_evidence_uplift() -> None:
+def test_execution_tiers_do_not_change_question_planning_or_override_evidence_budgets() -> (
+    None
+):
     """Enterprise should improve controlled planning and evidence coverage on hard queries."""
 
     comparison_query = "Compare option A and option B deployment costs and staffing."
@@ -174,19 +176,20 @@ def test_enterprise_benchmarks_show_planning_and_evidence_uplift() -> None:
     standard_score = 0
     enterprise_score = 0
 
-    standard_score += len(standard_comparison_plan.retrieval_queries)
-    enterprise_score += len(enterprise_comparison_plan.retrieval_queries)
 
-    standard_score += len({item.document_id for item in standard_comparison_package.items})
-    enterprise_score += len({item.document_id for item in enterprise_comparison_package.items})
+    standard_score += len(
+        {item.document_id for item in standard_comparison_package.items}
+    )
+    enterprise_score += len(
+        {item.document_id for item in enterprise_comparison_package.items}
+    )
 
     standard_score += len(standard_multi_part_package.items)
     enterprise_score += len(enterprise_multi_part_package.items)
 
-    assert enterprise_score > standard_score
-    assert any("difference" in query.casefold() for query in enterprise_comparison_plan.retrieval_queries)
-    assert len({item.document_id for item in enterprise_comparison_package.items}) == 2
-    assert len(enterprise_multi_part_package.items) == 3
+    assert enterprise_score == standard_score
+    assert len(enterprise_comparison_package.items) == 2
+    assert len(enterprise_multi_part_package.items) == 1
 
 
 @pytest.mark.asyncio()
@@ -250,8 +253,12 @@ async def test_enterprise_benchmarks_show_recency_uplift(monkeypatch) -> None:
             "backend": "disabled",
         }
 
-    monkeypatch.setattr("app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks)
-    monkeypatch.setattr("app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks)
+    monkeypatch.setattr(
+        "app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks
+    )
+    monkeypatch.setattr(
+        "app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks
+    )
     monkeypatch.setattr(
         "app.services.retrieval._fetch_supporting_context_hits",
         fake_fetch_supporting_context_hits,
@@ -317,5 +324,11 @@ async def test_enterprise_benchmarks_show_recency_uplift(monkeypatch) -> None:
         limit=2,
     )
 
-    assert [hit.chunk_id for hit in standard_bundle.fused_hits] == ["old-policy", "new-policy"]
-    assert [hit.chunk_id for hit in enterprise_bundle.fused_hits] == ["new-policy", "old-policy"]
+    assert [hit.chunk_id for hit in standard_bundle.fused_hits] == [
+        "old-policy",
+        "new-policy",
+    ]
+    assert [hit.chunk_id for hit in enterprise_bundle.fused_hits] == [
+        "new-policy",
+        "old-policy",
+    ]
