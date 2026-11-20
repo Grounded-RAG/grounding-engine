@@ -42,6 +42,8 @@ def agent_chat_auth_env(monkeypatch) -> str:
 
     salt = "integration-test-api-key-salt"
     monkeypatch.setenv("API_KEY_SALT", salt)
+    monkeypatch.setenv("ENTERPRISE_ENABLED", "true")
+    monkeypatch.setenv("CRITICAL_ENABLED", "true")
     get_settings.cache_clear()
     yield salt
     get_settings.cache_clear()
@@ -600,3 +602,20 @@ def test_agent_chat_rejects_verified_mode_when_agent_disallows_it(
     assert response.json() == {
         "detail": "Chat mode must be one of the agent's allowed modes."
     }
+
+
+def test_agent_chat_rejects_globally_disabled_verified_mode(
+    agent_chat_client: TestClient, seeded_agent_chat_data: SeededAgentChatData, monkeypatch,
+) -> None:
+    """A globally unavailable mode must remain unavailable before the agent gate."""
+
+    monkeypatch.setenv("CRITICAL_ENABLED", "false")
+    get_settings.cache_clear()
+    response = agent_chat_client.post(
+        f"/v1/agents/{seeded_agent_chat_data.single_dataset_agent_id}/chat",
+        headers={"X-API-Key": seeded_agent_chat_data.raw_api_key},
+        json={"conversation_id": str(seeded_agent_chat_data.single_conversation_id),
+              "message": "Check this request.", "mode": "verified"},
+    )
+    assert response.status_code == 422
+    assert response.json() == {"detail": "Chat mode 'verified' is not available yet."}

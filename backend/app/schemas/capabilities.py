@@ -32,6 +32,13 @@ class FeatureCapabilityResponse(BaseModel):
     availability_reason: CapabilityReason | None = None
 
 
+class AnswerBackendResponse(BaseModel):
+    """Disclose whether answers use extraction or a configured language model."""
+    kind: Literal["extractive", "language_model"]
+    label: str
+    model: str | None = None
+
+
 class CapabilitiesResponse(BaseModel):
     """Capabilities contract used by the product shell to render availability."""
 
@@ -41,3 +48,4 @@ class CapabilitiesResponse(BaseModel):
     manual_mode_override_allowed: bool
     modes: list[ModeCapabilityResponse]
     features: list[FeatureCapabilityResponse]
+    answer_backend: AnswerBackendResponse | None = None
