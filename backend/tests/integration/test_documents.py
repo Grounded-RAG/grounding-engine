@@ -462,11 +462,11 @@ def test_document_upload_is_idempotent_for_duplicate_content_in_same_namespace(
     assert job_count == (1,)
 
 
-def test_document_upload_autoruns_pipeline_and_query_returns_grounded_answer(
+def test_document_upload_queues_ingestion_for_background_worker(
     autorun_upload_client: TestClient,
     seeded_upload_data: SeededUploadData,
 ) -> None:
-    """Automatic ingestion should index the upload and enable grounded querying."""
+    """Automatic ingestion should enqueue work while the upload stays unprocessed."""
 
     payload = (
         b"Maintenance window: Friday at 22:00 UTC. "
@@ -519,3 +519,4 @@ def test_document_upload_autoruns_pipeline_and_query_returns_grounded_answer(
             chunk_count_row = cursor.fetchone()
 
     assert document_row == ("uploaded",)
+    assert chunk_count_row == (0,)

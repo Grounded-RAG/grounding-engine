@@ -12,7 +12,6 @@ import psycopg
 import pytest
 
 from app.config import get_settings
-from app.core.database import dispose_database
 from app.core.storage import StorageError
 from app.models import (
     DocumentStatus,
@@ -78,6 +77,7 @@ def chunking_env(monkeypatch) -> None:
 
     monkeypatch.setenv("CHUNK_MAX_TOKENS", "4")
     monkeypatch.setenv("CHUNK_OVERLAP_TOKENS", "1")
+    monkeypatch.setenv("CHUNKING_STRATEGY", "structure_aware_v1")
     get_settings.cache_clear()
     yield
     get_settings.cache_clear()
@@ -87,6 +87,7 @@ def chunking_env(monkeypatch) -> None:
 def seeded_chunking_job(
     chunking_env: None,
     object_store: dict[str, bytes],
+    async_runner: asyncio.Runner,
 ) -> SeededChunkingJobData:
     """Seed one running ingestion job with an extracted text artifact."""
 
@@ -218,16 +219,16 @@ def seeded_chunking_job(
             cursor.execute("delete from documents where tenant_id = %s", (tenant_id,))
             cursor.execute("delete from namespaces where tenant_id = %s", (tenant_id,))
             cursor.execute("delete from tenants where tenant_id = %s", (tenant_id,))
-    asyncio.run(dispose_database())
 
 
 def test_run_chunking_job_persists_deterministic_chunk_manifest(
     seeded_chunking_job: SeededChunkingJobData,
     object_store: dict[str, bytes],
+    async_runner: asyncio.Runner,
 ) -> None:
     """Chunking should persist a manifest artifact while leaving the job active."""
 
-    result = asyncio.run(run_chunking_job(seeded_chunking_job.job_id))
+    result = async_runner.run(run_chunking_job(seeded_chunking_job.job_id))
 
     assert result.status is IngestionJobStatus.RUNNING
     assert result.document_status is DocumentStatus.PROCESSING
