@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import uuid
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -12,11 +13,47 @@ from app.core.query_analysis import QueryPlan, QueryProfile
 from app.models import ExecutionTier, FreshnessProfile
 from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
 from app.services.retrieval import (
+    RetrievalError,
     dense_retrieve_chunks,
     fuse_retrieval_hits,
     retrieve_hybrid_candidates,
     sparse_retrieve_chunks,
 )
+
+
+@pytest.mark.asyncio()
+async def test_dense_embedding_timeout_returns_retrieval_error(monkeypatch) -> None:
+    async def timeout_embed(*args, **kwargs):
+        raise TimeoutError("provider timed out")
+
+    monkeypatch.setattr("app.services.retrieval.embed_texts", timeout_embed)
+    with pytest.raises(RetrievalError, match="embed"):
+        await dense_retrieve_chunks(
+            tenant_id=uuid.uuid4(), namespace_id=uuid.uuid4(), query_text="hybrid retrieval",
+        )
+
+
+@pytest.mark.asyncio()
+async def test_dense_search_does_not_block_request_event_loop(monkeypatch) -> None:
+    """The synchronous vector client must run outside the request event loop."""
+
+    event_loop_thread = threading.get_ident()
+    search_threads: list[int] = []
+
+    async def fake_embed(*args, **kwargs):
+        return [SimpleNamespace(vector=[0.1, 0.2])]
+
+    def fake_search(**kwargs):
+        search_threads.append(threading.get_ident())
+        return []
+
+    monkeypatch.setattr("app.services.retrieval.embed_texts", fake_embed)
+    monkeypatch.setattr("app.services.retrieval.search_dense_points", fake_search)
+    assert await dense_retrieve_chunks(
+        tenant_id=uuid.uuid4(), namespace_id=uuid.uuid4(), query_text="hybrid retrieval",
+    ) == []
+    assert len(search_threads) == 1
+    assert search_threads[0] != event_loop_thread
 
 
 class FakeAsyncResult:

@@ -1479,9 +1479,39 @@ def needs_multi_chunk_exact_support(profile: QueryProfile) -> bool:
         ("before", "after"),
     )
     return any(
-        all(term in normalized for term in pair)
+        all(re.search(rf"\b{term}\b", normalized) for term in pair)
         for pair in paired_terms
-    )
+    ) or is_relational_lookup(profile)
+
+
+def is_relational_lookup(profile: QueryProfile) -> bool:
+    """Recognize an explicit entity relationship used to identify the lookup target."""
+
+    return bool(re.search(
+        r"\b(?:that|which|who)\s+(?:employs?|owns?|runs?|operates?|founded|works?|lives?|has|is)\b",
+        profile.normalized_text,
+    ))
+
+
+def named_entities(text: str) -> set[str]:
+    """Extract explicit multi-word names, excluding headings and determiner prefixes."""
+    result: set[str] = set()
+    for line in text.splitlines():
+        for match in re.finditer(r"\b[A-Z][A-Za-z]+(?:[ \t]+[A-Z][A-Za-z]+)+\b", line):
+            name = match.group()
+            if line.strip().rstrip(":") == name or line[match.end():].lstrip().startswith(":"):
+                continue
+            words = name.split()
+            if words[0].casefold() in {"the", "this", "that", "a", "an", "in", "on", "at", "from"}:
+                words = words[1:]
+            if len(words) >= 2:
+                result.add(" ".join(words).casefold())
+    return result
+
+
+def shares_named_entity(left: str, right: str) -> bool:
+    """Identify explicit multi-word name bridges, excluding standalone headings/labels."""
+    return bool(named_entities(left) & named_entities(right))
 
 
 def _heading_lines(text: str) -> list[str]:
@@ -1675,7 +1705,7 @@ def query_focus_hints(profile: QueryProfile) -> list[str]:
         )
     if is_field_extraction_query(profile):
         requested = ", ".join(sorted(profile.attribute_terms))
-        hints.append(f"Return only the requested attribute or field: {requested}.")
+        hints.append(f"Focus on the requested attribute or field: {requested}. Answer naturally and explain relevant source limits.")
     if is_collection_query(profile):
         hints.append(
             "Prefer structured lists or enumerated items when the evidence provides them."

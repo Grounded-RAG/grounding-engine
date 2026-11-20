@@ -3,11 +3,63 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import replace
 
 from app.models import ExecutionTier
 from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
 from app.services.evidence import package_evidence
 from app.services.retrieval import RetrievalBundle
+
+
+def test_exact_lookup_preserves_three_connected_chunks_across_documents():
+    scope = _fused_hit(chunk_id="person", chunk_index=0, score=0.9)
+    texts = [
+        ("person", "Nora Vale works for Meridian Labs."),
+        ("company", "Meridian Labs has its headquarters in Elm Harbor."),
+        ("city", "Elm Harbor is a city in Canada."),
+        ("noise", "Lakeside Logistics has its headquarters in Peru."),
+    ]
+    hits = [replace(scope, chunk_id=key, document_id=uuid.uuid4(), text=text)
+            for key, text in texts]
+    package = package_evidence(
+        RetrievalBundle([], [], hits),
+        query_text="Which country is home to the company that employs Nora Vale?", limit=3,
+    )
+    assert set(package.selected_evidence_ids) == {"person", "company", "city"}
+
+    smaller = package_evidence(
+        RetrievalBundle([], [], hits),
+        query_text="Which country is home to the company that employs Nora Vale?", limit=2,
+    )
+    assert len(smaller.items) == 2
+    assert "noise" not in smaller.selected_evidence_ids
+
+
+def test_entity_bridges_do_not_cross_namespace_boundaries():
+    root = _fused_hit(chunk_id="person", chunk_index=0, score=0.9)
+    root = replace(root, text="Nora Vale works for Meridian Labs.")
+    foreign = replace(root, chunk_id="foreign", document_id=uuid.uuid4(), namespace_id=uuid.uuid4(),
+                      text="Meridian Labs has its headquarters in Elm Harbor.")
+    package = package_evidence(
+        RetrievalBundle([], [], [root, foreign]),
+        query_text="Which country is home to the company that employs Nora Vale?", limit=3,
+    )
+    assert package.selected_evidence_ids == ["person"]
+
+
+def test_exact_lookup_preserves_three_date_facts_within_evidence_budget():
+    scope = _fused_hit(chunk_id="start", chunk_index=0, score=0.9)
+    hits = [replace(scope, chunk_id=key, chunk_index=index, text=text)
+            for index, (key, text) in enumerate([
+                ("start", "The Aurora pilot started in January 2023."),
+                ("expand", "The Aurora pilot expanded in March 2023."),
+                ("end", "The Aurora pilot ended in June 2023."),
+            ])]
+    package = package_evidence(
+        RetrievalBundle([], [], hits),
+        query_text="When did the Aurora pilot start, expand and end?", limit=3,
+    )
+    assert set(package.selected_evidence_ids) == {"start", "expand", "end"}
 
 
 def _fused_hit(*, chunk_id: str, chunk_index: int, score: float) -> FusedRetrievedChunk:
@@ -413,7 +465,7 @@ def test_package_evidence_keeps_complementary_list_chunks() -> None:
     assert package.selected_evidence_ids == ["skills-primary", "skills-adjacent"]
 
 
-def test_package_evidence_filters_incidental_collection_mentions_when_section_exists() -> None:
+def test_package_evidence_prioritizes_explicit_sections_but_preserves_bounded_context() -> None:
     """Collection questions should prefer real sections over incidental sentence-level mentions."""
 
     tenant_id = uuid.uuid4()
@@ -456,7 +508,7 @@ def test_package_evidence_filters_incidental_collection_mentions_when_section_ex
         limit=2,
     )
 
-    assert package.selected_evidence_ids == ["skills-section"]
+    assert package.selected_evidence_ids == ["skills-section", "awards-narrative"]
 
 
 def test_package_evidence_keeps_same_section_action_context() -> None:
@@ -645,3 +697,24 @@ def test_package_evidence_enterprise_keeps_three_exact_support_chunks_for_multi_
     )
 
     assert package.selected_evidence_ids == ["pilot-start", "charger-installation", "pilot-end"]
+
+
+def test_role_list_preserves_other_sections_of_the_same_resume_within_budget():
+    base = _fused_hit(chunk_id='lead', chunk_index=0, score=0.9)
+    hits = [replace(base, text='Nora Vale, AI Engineering Lead at Cedar. Led a team building an inference platform.'),
+            replace(base, chunk_id='earlier', chunk_index=1, fused_score=0.4, text='Junior Back-End Developer at River Systems. Built REST APIs and database indexes.'),
+            replace(base, chunk_id='project', chunk_index=2, fused_score=0.3, text='Projects: built a grounded document search application.')]
+    result = package_evidence(RetrievalBundle([],[],hits), query_text='What are the roles Nora has worked on? Please explain what she did in each role.', limit=3)
+    assert 'earlier' in result.selected_evidence_ids
+    assert len(result.items) <= 3
+
+
+def test_collection_keeps_adjacent_work_history_ahead_of_distant_projects():
+    base = _fused_hit(chunk_id='lead', chunk_index=0, score=0.9)
+    hits = [replace(base, text='Nora Vale: AI Engineering Lead at Cedar.'),
+            replace(base, chunk_id='project', chunk_index=2, fused_score=0.8, text='Roles in AI Research Assistant projects include semantic search.'),
+            replace(base, chunk_id='skills', chunk_index=3, fused_score=0.7, text='Skills: Python, machine learning and API development roles.'),
+            replace(base, chunk_id='earlier', chunk_index=1, fused_score=0.1, text='Junior Back-End Developer at River Systems. Built REST APIs and database indexes.')]
+    result = package_evidence(RetrievalBundle([],[],hits), query_text='What are the roles Nora has worked on? Please explain what she did in each role.', limit=3)
+    assert 'earlier' in result.selected_evidence_ids
+    assert len(result.items) <= 3

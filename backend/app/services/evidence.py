@@ -14,7 +14,9 @@ from app.core.query_analysis import (
     is_count_query,
     is_entity_context_query,
     needs_multi_chunk_exact_support,
+    named_entities,
     score_text_against_query,
+    shares_named_entity,
     tokenize_meaningful_terms,
 )
 from app.models import ExecutionTier
@@ -205,7 +207,7 @@ def _select_exact_qa_hits(
     limit: int,
     execution_tier: ExecutionTier,
 ) -> list[FusedRetrievedChunk]:
-    """Choose the best exact-QA chunk and optionally one justified support chunk."""
+    """Keep direct support and connected evidence within the query's evidence budget."""
 
     if not ranked_hits:
         return []
@@ -221,24 +223,48 @@ def _select_exact_qa_hits(
         return selected
 
     primary_terms = set(primary.terms)
-    for candidate in ranked_hits[1:]:
-        if candidate.hit.chunk_id == primary.hit.chunk_id:
-            continue
-        if not _exact_support_is_justified(
-            primary=primary,
-            candidate=candidate,
-            primary_terms=primary_terms,
-            execution_tier=execution_tier,
-        ):
-            continue
-        selected.append(candidate.hit)
-        primary_terms.update(candidate.terms)
-        if len(selected) >= max_hits:
+    pending = list(ranked_hits[1:])
+    while pending and len(selected) < max_hits:
+        additions = []
+        selected_names = set().union(*(named_entities(hit.text) for hit in selected))
+        # Prefer a new person/company bridge over another mention of the project
+        # already named in the question. Recompute after each expansion step.
+        def bridge_priority(candidate):
+            shared = selected_names & named_entities(candidate.hit.text)
+            useful = [name for name in shared if not tokenize_meaningful_terms(name) <= set(profile.expanded_terms)]
+            return (bool(useful), candidate.strong_intent, candidate.score)
+        for candidate in sorted(pending, key=bridge_priority, reverse=True):
+            if (candidate.hit.tenant_id, candidate.hit.namespace_id) != (primary.hit.tenant_id, primary.hit.namespace_id):
+                continue
+            if any(hit.chunk_id == candidate.hit.chunk_id for hit in selected):
+                continue
+            connected = any(_shares_named_entity(hit, candidate.hit) for hit in selected)
+            if not connected and not _exact_support_is_justified(
+                primary=primary,
+                candidate=candidate,
+                primary_terms=primary_terms,
+                execution_tier=execution_tier,
+            ):
+                continue
+            selected.append(candidate.hit)
+            additions.append(candidate)
+            primary_terms.update(candidate.terms)
             break
+        if not additions:
+            break
+        pending = [candidate for candidate in pending if candidate not in additions]
     return sorted(
         selected,
         key=lambda hit: (hit.chunk_index, -hit.fused_score, hit.chunk_id),
     )
+
+
+def _shares_named_entity(left: FusedRetrievedChunk, right: FusedRetrievedChunk) -> bool:
+    """Use explicit shared names as evidence bridges, never cross tenant/namespace scope."""
+
+    if (left.tenant_id, left.namespace_id) != (right.tenant_id, right.namespace_id):
+        return False
+    return shares_named_entity(left.text, right.text)
 
 
 def _exact_support_limit(
@@ -250,12 +276,12 @@ def _exact_support_limit(
     """Return the maximum number of exact support chunks to keep."""
 
     if execution_tier is not ExecutionTier.ENTERPRISE:
-        return 2 if needs_multi_chunk_exact_support(profile) or limit > 1 else 1
+        return max(2, limit) if needs_multi_chunk_exact_support(profile) else max(1, limit)
 
     if len(profile.attribute_terms) >= 2:
-        return min(max(limit, 3), 3)
+        return max(limit, 3)
     if needs_multi_chunk_exact_support(profile) or limit > 1:
-        return min(max(limit, 2), 3)
+        return max(limit, 2)
     return 1
 
 
@@ -321,7 +347,10 @@ def _select_structured_bundle_hits(
     selected: list[_ScoredHit] = [primary]
     covered_terms: set[str] = set(primary.terms)
 
-    for candidate in ranked_hits[1:]:
+    for candidate in sorted(
+        ranked_hits[1:],
+        key=lambda entry: (abs(entry.hit.chunk_index - primary.hit.chunk_index), -entry.score),
+    ):
         if len(selected) >= limit:
             break
         if candidate.hit.document_id != primary.hit.document_id:
@@ -366,7 +395,14 @@ def _select_enterprise_structured_bundle_hits(
             selected.append(contrast_candidate)
             covered_terms.update(contrast_candidate.terms)
 
-    for candidate in ranked_hits[1:]:
+    for candidate in sorted(
+        ranked_hits[1:],
+        key=lambda entry: (
+            entry.hit.document_id != primary.hit.document_id,
+            abs(entry.hit.chunk_index - primary.hit.chunk_index),
+            -entry.score,
+        ),
+    ):
         if len(selected) >= limit:
             break
         if any(existing.hit.chunk_id == candidate.hit.chunk_id for existing in selected):
@@ -440,6 +476,11 @@ def _enterprise_structured_support_is_relevant(
     same_document = candidate.hit.document_id == primary.hit.document_id
     adds_terms = bool(set(candidate.terms) - covered_terms)
 
+    if same_document and adds_terms and (
+        candidate.hit.tenant_id, candidate.hit.namespace_id
+    ) == (primary.hit.tenant_id, primary.hit.namespace_id):
+        return True
+
     if candidate.strong_intent and candidate.query_score >= 6.0:
         return True
     if same_section and candidate.query_score >= 6.0:
@@ -473,6 +514,13 @@ def _structured_support_is_relevant(
         and primary.hit.section_slug == candidate.hit.section_slug
     )
     adds_terms = bool(set(candidate.terms) - covered_terms)
+
+    # List items can continue in later chunks without repeating the person's
+    # name or the question's keywords. The caller already bounds the bundle.
+    if candidate.hit.document_id == primary.hit.document_id and adds_terms and (
+        candidate.hit.tenant_id, candidate.hit.namespace_id
+    ) == (primary.hit.tenant_id, primary.hit.namespace_id):
+        return True
 
     if candidate.strong_intent and candidate.query_score >= 7.0:
         return True

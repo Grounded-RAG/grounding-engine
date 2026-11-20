@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -253,7 +254,6 @@ async def _apply_enterprise_freshness_scoring(
     """Prefer newer evidence when the Enterprise query explicitly needs freshness."""
 
     settings = get_settings()
-    retrieval_mode = getattr(settings, "retrieval_mode", "hybrid")
     if (
         execution_tier is not ExecutionTier.ENTERPRISE
         or not getattr(settings, "enterprise_temporal_scoring_enabled", True)
@@ -416,13 +416,14 @@ async def dense_retrieve_chunks(
     candidate_limit = limit or get_settings().retrieval_candidate_limit
     try:
         query_embedding = (await embed_texts([query_text], purpose="query"))[0]
-        points = search_dense_points(
+        points = await asyncio.to_thread(
+            search_dense_points,
             query_vector=query_embedding.vector,
             tenant_id=tenant_id,
             namespace_id=namespace_id,
             limit=candidate_limit,
         )
-    except (EmbeddingError, IndexError) as exc:
+    except (EmbeddingError, IndexError, TimeoutError) as exc:
         raise RetrievalError("Dense retrieval failed to embed the query.") from exc
     except VectorStoreError as exc:
         raise RetrievalError("Dense retrieval query failed.") from exc
