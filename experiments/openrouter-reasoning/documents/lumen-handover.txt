@@ -1,0 +1,9 @@
+LUMEN FIELD DEPLOYMENT — NEW YEAR HANDOVER
+Session date: 2025-01-01
+Prepared for the service desk and regional operations team
+
+The Lumen field deployment finished two days ago. The overnight monitoring period reported no interruptions, and responsibility has passed from the installation crew to regional operations. This statement concerns the production deployment, not the earlier factory demonstration. The factory demonstration took place on 19 December 2024 and did not release the site to operations.
+
+The service desk will retain the installation team's escalation number during the first working week. The regional manager asked for a separate review of spare-parts coverage, but that review does not change the deployment completion milestone. Staff should continue using the approved rollback instructions if a repeat fault is observed. Any later amendments must reference this handover record explicitly.
+
+Document status: approved. All people and projects in this pack are fictional.

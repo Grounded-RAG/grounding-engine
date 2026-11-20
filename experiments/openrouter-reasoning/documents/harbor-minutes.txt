@@ -1,0 +1,9 @@
+HARBOR CONTROL SYSTEM — ACCEPTANCE MEETING MINUTES
+Session date: 2024-03-01
+Distribution: delivery team, quality manager, customer liaison
+
+The Harbor acceptance review concluded yesterday. The signed checklist is filed in the project register; no safety-critical exceptions remain open. The operations manager accepted the alarm routing and the revised operator training notes. This review closes the acceptance milestone, rather than the separate maintenance-renewal discussion scheduled for next quarter.
+
+A rehearsal on 26 February 2024 found two cosmetic screen defects. Those defects were corrected before acceptance. The commissioning engineer must archive the test screenshots and the final checklist in the same package. Purchasing should retain the existing support contract until the renewal proposal has been reviewed. The March newsletter publication date must not be used as the acceptance date.
+
+Owner: Harbor delivery office. This record describes a fictional project for testing.
