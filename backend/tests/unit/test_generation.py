@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -20,6 +21,111 @@ from app.core.gemini_generator import (
 from app.core.openai_generator import OpenAICompatibleGenerationError
 from app.pipeline.contracts import EvidenceItem, EvidencePackage, GroundedAnswerDraft
 from app.services.generation import GenerationBackend, generate_answer_from_evidence
+
+
+def test_exact_validation_accepts_three_connected_supporting_chunks():
+    from app.services.generation import _provider_validation_error
+
+    texts = [
+        "Nora Vale works for Meridian Labs.",
+        "Meridian Labs has its headquarters in Elm Harbor.",
+        "Elm Harbor is a city in Canada.",
+    ]
+    items = [_evidence_item(citation_id=f"E{i:03d}", chunk_id=f"chunk-{i}", text=text)
+             for i, text in enumerate(texts, 1)]
+    package = EvidencePackage([i.chunk_id for i in items], [i.chunk_id for i in items], items)
+    draft = GroundedAnswerDraft(
+        answer_text="Canada [E001] [E002] [E003]",
+        cited_evidence_ids=[i.chunk_id for i in items],
+        citation_snippets={i.chunk_id: i.text for i in items}, generator_provider="test",
+    )
+    assert _provider_validation_error(
+        query_text="Which country is home to the company that employs Nora Vale?",
+        evidence_package=package, draft=draft,
+    ) is None
+
+
+def test_standard_citation_contract_does_not_claim_semantic_verification():
+    from app.services.generation import _provider_validation_error
+
+    items = [
+        _evidence_item(citation_id="E001", chunk_id="start", text="The pilot started in January 2023."),
+        _evidence_item(citation_id="E002", chunk_id="end", text="The pilot ended in June 2023."),
+    ]
+    draft = GroundedAnswerDraft(
+        answer_text="January 2023 in Paris; June 2023 in Berlin [E001] [E002]",
+        cited_evidence_ids=[i.chunk_id for i in items],
+        citation_snippets={i.chunk_id: i.text for i in items}, generator_provider="test",
+    )
+    assert _provider_validation_error(
+        query_text="When did the pilot start and end?",
+        evidence_package=EvidencePackage(["start", "end"], ["start", "end"], items),
+        draft=draft,
+    ) is None
+
+
+def test_local_generation_keeps_the_full_multi_hop_support_chain():
+    from dataclasses import replace
+
+    base = _evidence_item(citation_id="E001", chunk_id="person", text="Nora Vale works for Meridian Labs.")
+    items = [base,
+        replace(base, citation_id="E002", chunk_id="company", document_id=uuid.uuid4(),
+                text="Meridian Labs has its headquarters in Elm Harbor."),
+        replace(base, citation_id="E003", chunk_id="city", document_id=uuid.uuid4(),
+                text="Elm Harbor is a city in Canada."),
+    ]
+    draft = generate_grounded_draft(
+        query_text="Which country is home to the company that employs Nora Vale?",
+        evidence_package=EvidencePackage([i.chunk_id for i in items], [i.chunk_id for i in items], items),
+    )
+    assert "Canada" in draft.answer_text
+    assert set(draft.cited_evidence_ids) == {"person", "company", "city"}
+    assert all(label in draft.answer_text for label in ["[E001]", "[E002]", "[E003]"])
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize("error", [OpenAICompatibleGenerationError("unavailable"), TimeoutError()])
+async def test_generation_does_not_repeat_exhausted_provider_requests(monkeypatch, error) -> None:
+    """Transport retries belong to the provider client, not a second outer loop."""
+
+    backend = AsyncMock()
+    backend.implementation = "openai_compatible"
+    backend.provider_name = "openai_compatible_v1"
+    backend.generate.side_effect = error
+    monkeypatch.setattr("app.services.generation.resolve_generation_backend", lambda: backend)
+    with pytest.raises(GroundedGenerationError, match="configured generation provider"):
+        await generate_answer_from_evidence(
+            query_text="Explain hybrid retrieval",
+            evidence_package=EvidencePackage([], [], []),
+        )
+    assert backend.generate.await_count == 1
+
+
+@pytest.mark.asyncio()
+async def test_generation_accepts_supported_answer_with_context_prefix(monkeypatch) -> None:
+    """A harmless prefix must not reject a cited, supported explanation."""
+
+    text = "Hybrid retrieval merges sparse and dense search results."
+    draft = GroundedAnswerDraft(
+        answer_text=f"Based on the context, {text} [E001]",
+        cited_evidence_ids=["chunk-1"],
+        citation_snippets={"chunk-1": text},
+        generator_provider="test-provider",
+        support_coverage=1.0,
+        source_diversity=1,
+    )
+    backend = AsyncMock()
+    backend.implementation = "openai_compatible"
+    backend.provider_name = "openai_compatible_v1"
+    backend.generate.return_value = draft
+    monkeypatch.setattr("app.services.generation.resolve_generation_backend", lambda: backend)
+    package = EvidencePackage(["chunk-1"], ["chunk-1"], [
+        _evidence_item(citation_id="E001", chunk_id="chunk-1", text=text),
+    ])
+    assert await generate_answer_from_evidence(
+        query_text="Explain hybrid retrieval", evidence_package=package,
+    ) == draft
+    assert backend.generate.await_count == 1
 
 
 def _evidence_item(*, citation_id: str, chunk_id: str, text: str) -> EvidenceItem:
@@ -1148,7 +1254,7 @@ def test_build_gemini_prompt_enforces_strict_refusal_and_minimal_evidence_payloa
     )
 
     assert "MODE: exact_lookup" in prompt
-    assert "answer_text MUST contain only the exact supported answer." in prompt
+    assert "Lead with the supported answer in a natural sentence" in prompt
     assert "document_id=" not in prompt
     assert "chunk_role=" not in prompt
     assert "text=The city purchased 12 electric vans from Voltara Mobility." in prompt
@@ -1308,8 +1414,8 @@ async def test_generate_answer_from_evidence_reports_gemini_backend_failure(monk
 
 
 @pytest.mark.asyncio()
-async def test_generate_answer_from_evidence_rejects_provider_banned_phrase(monkeypatch) -> None:
-    """Weak provider phrasing should be rejected before it reaches users."""
+async def test_source_backed_provider_wording_is_not_rejected_by_token_subset(monkeypatch) -> None:
+    """Standard provenance checks do not establish response quality from word overlap."""
 
     evidence_package = EvidencePackage(
         retrieved_chunk_ids=["chunk-1"],
@@ -1347,16 +1453,17 @@ async def test_generate_answer_from_evidence_rejects_provider_banned_phrase(monk
         fake_generate_gemini_draft,
     )
 
-    with pytest.raises(GroundedGenerationError, match="configured generation provider"):
-        await generate_answer_from_evidence(
+    result = await generate_answer_from_evidence(
             query_text="Which company supplied the vans?",
             evidence_package=evidence_package,
         )
 
+    assert result.cited_evidence_ids
+
 
 @pytest.mark.asyncio()
-async def test_generate_answer_from_evidence_rejects_weak_provider_field_answer(monkeypatch) -> None:
-    """Provider answers that cite irrelevant field evidence should fail closed."""
+async def test_extra_heading_citation_does_not_discard_a_supported_name(monkeypatch) -> None:
+    """An extra real heading is not a reason to discard the cited name."""
 
     evidence_package = EvidencePackage(
         retrieved_chunk_ids=["chunk-name", "chunk-experience"],
@@ -1404,11 +1511,12 @@ async def test_generate_answer_from_evidence_rejects_weak_provider_field_answer(
         fake_generate_gemini_draft,
     )
 
-    with pytest.raises(GroundedGenerationError, match="configured generation provider"):
-        await generate_answer_from_evidence(
+    result = await generate_answer_from_evidence(
             query_text="What is the name of the person?",
             evidence_package=evidence_package,
         )
+
+    assert result.cited_evidence_ids
 
 
 @pytest.mark.asyncio()

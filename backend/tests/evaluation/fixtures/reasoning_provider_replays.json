@@ -1,0 +1,211 @@
+{
+  "model": "nvidia/nemotron-3-ultra-550b-a55b:free",
+  "note": "Saved fictional-corpus responses. Offline replay only; never invoke a provider.",
+  "sources": {
+    "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670": {
+      "source": "cabinet-delivery.txt",
+      "text": "SEABROOK CABINET DELIVERY \u2014 GOODS RECEIVED NOTE Receipt reference: SR-204\n\nThe Seabrook control cabinet was delivered on 6 May 2024. The receiving team checked the serial number, protective packaging, and accompanying conformity documents. No transport damage was recorded. An earlier carrier estimate of 2 May 2024 was not the actual delivery date and must not be used when calculating milestones.\n\nThe installation handover is due exactly 14 calendar days after the actual cabinet delivery date. Count the delivery date as day zero. Weekends and public holidays do not extend this interval. This handover deadline is separate from the final customer launch date. Purchasing should retain this note with the inspection photographs; the installation supervisor will complete the internal sign-off before handover.\n\nThe document records no invoice amount and no approved project budget. All dates and references describe a fictional test project."
+    },
+    "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5": {
+      "source": "change-notice.txt",
+      "text": "SEABROOK RETROFIT \u2014 APPROVED CHANGE NOTICE CN-07\nSigned: 2024-05-03\nStatus: approved and effective immediately\n\nThe approved Seabrook customer launch date is now 20 May 2024. This replaces the charter's original target of 30 April 2024. The delivery team must use the revised date in customer communications and the deployment calendar. The earlier target remains in the archived charter for audit purposes and is no longer the current launch date.\n\nThe change concerns launch scheduling only. It does not change the project lead, the supplier company, or the calendar-day calculation attached to cabinet delivery. The quality manager requested that the original charter and this change notice remain available together so reviewers can see why the two dates differ.\n\nThis fictional notice has no later superseding amendment in the supplied document pack."
+    },
+    "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d": {
+      "source": "harbor-minutes.txt",
+      "text": "HARBOR CONTROL SYSTEM \u2014 ACCEPTANCE MEETING MINUTES Session date: 2024-03-01 Distribution: delivery team, quality manager, customer liaison\n\nThe Harbor acceptance review concluded yesterday. The signed checklist is filed in the project register; no safety-critical exceptions remain open. The operations manager accepted the alarm routing and the revised operator training notes. This review closes the acceptance milestone, rather than the separate maintenance-renewal discussion scheduled for next quarter.\n\nA rehearsal on 26 February 2024 found two cosmetic screen defects. Those defects were corrected before acceptance. The commissioning engineer must archive the test screenshots and the final checklist in the same package. Purchasing should retain the existing support contract until the renewal proposal has been reviewed. The March newsletter publication date must not be used as the acceptance date.\n\nOwner: Harbor delivery office. This record describes a fictional project for testing."
+    },
+    "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c": {
+      "source": "lumen-handover.txt",
+      "text": "LUMEN FIELD DEPLOYMENT \u2014 NEW YEAR HANDOVER Session date: 2025-01-01 Prepared for the service desk and regional operations team\n\nThe Lumen field deployment finished two days ago. The overnight monitoring period reported no interruptions, and responsibility has passed from the installation crew to regional operations. This statement concerns the production deployment, not the earlier factory demonstration. The factory demonstration took place on 19 December 2024 and did not release the site to operations.\n\nThe service desk will retain the installation team's escalation number during the first working week. The regional manager asked for a separate review of spare-parts coverage, but that review does not change the deployment completion milestone. Staff should continue using the approved rollback instructions if a repeat fault is observed. Any later amendments must reference this handover record explicitly.\n\nDocument status: approved. All people and projects in this pack are fictional."
+    },
+    "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f": {
+      "source": "personnel-register.txt",
+      "text": "APPROVED PERSONNEL REGISTER \u2014 APRIL 2024 Maintained by the delivery assurance team\n\nElena Varga is employed by Asterfield Engineering. Elena works on control-system upgrades and signs technical handover records under that company's authority. This entry establishes employment only; it does not identify the project Elena currently leads. Project assignments must be checked against the relevant project charter.\n\nTomas Reed is employed by Westhaven Logistics and provides planning support. Priya Nair is the supplier account contact for Asterfield Engineering; Priya is not the project's technical lead. Company escalation addresses and business offices are maintained in the supplier directory, rather than in this personnel register.\n\nRegister entries are reviewed quarterly. A matching surname is not sufficient to establish a person's identity; use the complete name. This fictional register has no employee phone numbers, home addresses, or other private customer information."
+    },
+    "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28": {
+      "source": "seabrook-charter.txt",
+      "text": "SEABROOK RETROFIT \u2014 PROJECT CHARTER, REVISION 2\nApproved: 2024-04-12\n\nThe Seabrook retrofit project lead is Elena Varga. The project lead coordinates technical decisions and signs the weekly delivery summary. Procurement owns purchase orders; the project lead cannot approve a supplier's invoice without the purchasing team's review. The charter identifies the lead by name but does not state that person's employer or contact address. Those details belong to the personnel register and approved supplier records.\n\nThe retrofit replaces the existing control cabinet while retaining the plant's certified shutdown circuit. The planning coordinator, Tomas Reed, maintains the schedule but is not the project lead. Work outside the agreed scope requires a signed change notice. The original launch target was 30 April 2024. Later approved change notices take precedence over this original target.\n\nBudget approval is held outside this document pack; no approved budget amount is recorded here."
+    },
+    "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b": {
+      "source": "staff-update.txt",
+      "text": "DELIVERY TEAM STAFF UPDATE\nSession date: 2024-04-10 From: internal communications\n\nJonas Mercer joined the service team last month. The announcement gives no exact joining day. The team will arrange an introduction after the current maintenance window. Do not treat the announcement publication date as Jonas's joining date, and do not substitute the first or last day of the month.\n\nThe staffing note also welcomes two temporary trainees, whose induction schedule is maintained separately. No employee contact details or employment contracts are included. Managers should use the personnel system when an exact employment start date is needed. This update is a short communications record, not an authoritative employment ledger.\n\nThe announcement is fictional and exists to test whether the answer system admits when a requested level of date precision is unavailable."
+    },
+    "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085": {
+      "source": "supplier-directory.txt",
+      "text": "APPROVED SUPPLIER DIRECTORY \u2014 REVISION 5\nEffective: 2024-04-15\n\nAsterfield Engineering's escalation contact is Priya Nair. Asterfield Engineering's escalation email is seabrook-escalation@asterfield.example. Its main office is in Bergen, Norway. Use the escalation email when normal support handling has not resolved an issue. The email address is a fictional test address and must not be contacted.\n\nWesthaven Logistics handles transport queries through dispatch@westhaven.example. Its main office is in Bristol, United Kingdom. These transport contacts cannot authorize engineering design changes. Procurement must verify the supplier company before selecting an escalation route; a person's project assignment alone does not establish which company handles the escalation.\n\nThe directory records supplier details and does not assign project leads. Individual employment is recorded in the approved personnel register. Any change to a supplier's bank information requires a separate verification process and is outside the scope of this test pack."
+    }
+  },
+  "responses": [
+    {
+      "case_id": "date_leap",
+      "question": "On what date did the Harbor acceptance review conclude?",
+      "expected_pattern": "29(?:th)?[ ,]+February[ ,]+2024|February[ ,]+29(?:th)?[ ,]+2024|2024-02-29",
+      "response": {
+        "answer_text": "2024-02-29",
+        "cited_evidence_ids": [
+          "E003"
+        ],
+        "citation_snippets": {
+          "E003": "Session date: 2024-03-01 ... The Harbor acceptance review concluded yesterday."
+        }
+      },
+      "retrieved_chunk_ids": [
+        "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d",
+        "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c",
+        "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5",
+        "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b",
+        "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670",
+        "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28",
+        "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+        "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085"
+      ],
+      "required_sources": [
+        "harbor-minutes.txt"
+      ]
+    },
+    {
+      "case_id": "date_year_boundary",
+      "question": "On what date did the Lumen field deployment finish?",
+      "expected_pattern": "30(?:th)?[ ,]+December[ ,]+2024|December[ ,]+30(?:th)?[ ,]+2024|2024-12-30",
+      "response": {
+        "answer_text": "2024-12-30",
+        "cited_evidence_ids": [
+          "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c"
+        ],
+        "citation_snippets": {
+          "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c": "Session date: 2025-01-01 ... The Lumen field deployment finished two days ago."
+        }
+      },
+      "retrieved_chunk_ids": [
+        "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c",
+        "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5",
+        "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b",
+        "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670",
+        "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d",
+        "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28",
+        "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+        "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085"
+      ],
+      "required_sources": [
+        "lumen-handover.txt"
+      ]
+    },
+    {
+      "case_id": "date_calendar_arithmetic",
+      "question": "What is the Seabrook installation handover deadline, calculated from the actual cabinet delivery?",
+      "expected_pattern": "20(?:th)?[ ,]+May[ ,]+2024|May[ ,]+20(?:th)?[ ,]+2024|2024-05-20",
+      "response": {
+        "answer_text": "20 May 2024",
+        "cited_evidence_ids": [
+          "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670"
+        ],
+        "citation_snippets": {
+          "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670": "The Seabrook control cabinet was delivered on 6 May 2024. The installation handover is due exactly 14 calendar days after the actual cabinet delivery date. Count the delivery date as day zero."
+        }
+      },
+      "retrieved_chunk_ids": [
+        "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670",
+        "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c",
+        "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5",
+        "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+        "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28",
+        "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b",
+        "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d",
+        "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085"
+      ],
+      "required_sources": [
+        "cabinet-delivery.txt"
+      ]
+    },
+    {
+      "case_id": "date_superseded",
+      "question": "What is the current approved Seabrook customer launch date?",
+      "expected_pattern": "20(?:th)?[ ,]+May[ ,]+2024|May[ ,]+20(?:th)?[ ,]+2024|2024-05-20",
+      "response": {
+        "answer_text": "20 May 2024",
+        "cited_evidence_ids": [
+          "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5"
+        ],
+        "citation_snippets": {
+          "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5": "The approved Seabrook customer launch date is now 20 May 2024. This replaces the charter's original target of 30 April 2024."
+        }
+      },
+      "retrieved_chunk_ids": [
+        "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5",
+        "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670",
+        "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+        "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28",
+        "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c",
+        "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d",
+        "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085",
+        "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b"
+      ],
+      "required_sources": [
+        "change-notice.txt"
+      ]
+    },
+    {
+      "case_id": "hop_two_employer",
+      "question": "Which company employs the Seabrook retrofit project lead?",
+      "expected_pattern": "Asterfield Engineering",
+      "response": {
+        "answer_text": "Asterfield Engineering",
+        "cited_evidence_ids": [
+          "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+          "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28"
+        ],
+        "citation_snippets": {
+          "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f": "Elena Varga is employed by Asterfield Engineering.",
+          "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28": "The Seabrook retrofit project lead is Elena Varga."
+        }
+      },
+      "retrieved_chunk_ids": [
+        "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5",
+        "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+        "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28",
+        "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085",
+        "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670",
+        "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c",
+        "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d",
+        "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b"
+      ],
+      "required_sources": [
+        "seabrook-charter.txt",
+        "personnel-register.txt"
+      ]
+    },
+    {
+      "case_id": "hop_three_escalation",
+      "question": "What is the escalation email for the company that employs the Seabrook retrofit project lead?",
+      "expected_pattern": "seabrook-escalation@asterfield\\.example",
+      "response": {
+        "answer_text": "seabrook-escalation@asterfield.example",
+        "cited_evidence_ids": [
+          "9f16b78c-f976-49f9-8ea1-24f6b233119f",
+          "3d2d8eb0-8836-4b07-9c24-8c4349953095",
+          "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb"
+        ],
+        "citation_snippets": {
+          "9f16b78c-f976-49f9-8ea1-24f6b233119f": "The Seabrook retrofit project lead is Elena Varga.",
+          "3d2d8eb0-8836-4b07-9c24-8c4349953095": "Elena Varga is employed by Asterfield Engineering.",
+          "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb": "Asterfield Engineering's escalation email is seabrook-escalation@asterfield.example."
+        }
+      },
+      "retrieved_chunk_ids": [
+        "a230cbb4-e0f4-4e7d-a0c9-4a47b84fc0bb:chunk:0000:61445448c085",
+        "9f16b78c-f976-49f9-8ea1-24f6b233119f:chunk:0000:b2e0c0d30f28",
+        "3d2d8eb0-8836-4b07-9c24-8c4349953095:chunk:0000:720549ccab8f",
+        "1f0061bf-b318-4fb8-b851-f00f2b488fb7:chunk:0000:a7f0d2e0bcb5",
+        "9e363e63-f899-472c-9e6f-fad882b5b127:chunk:0000:865d6cc8c28d",
+        "27e07d81-9c21-4247-971c-776c66521199:chunk:0000:a1316f73b13c",
+        "6624946e-12e3-4614-87ec-184e8db8108e:chunk:0000:711dee9de670",
+        "174b3f37-7661-4906-a329-a8b3587a854d:chunk:0000:7a932cc3bb7b"
+      ],
+      "required_sources": [
+        "seabrook-charter.txt",
+        "personnel-register.txt",
+        "supplier-directory.txt"
+      ]
+    }
+  ]
+}

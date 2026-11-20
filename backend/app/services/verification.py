@@ -7,6 +7,7 @@ from dataclasses import dataclass
 
 
 from app.core.flags import is_semantic_verification_enabled
+from app.core.temporal import TemporalReasoningError, parse_calendar_date, relative_date_support
 from app.pipeline.contracts import EvidencePackage
 from app.schemas.query import GroundedAnswerResponse
 
@@ -413,8 +414,36 @@ def verify_critical_response(
     *,
     response: GroundedAnswerResponse,
     evidence_package: EvidencePackage,
+    query_text: str | None = None,
 ) -> VerifierResult:
     """Verify one grounded response against the currently selected evidence package."""
+    date_claim = parse_calendar_date(re.sub(r"\[[A-Z]\d+\]", "", response.answer).strip())
+    if query_text is not None and date_claim is not None:
+        temporal_error = False
+        try:
+            date_supports = relative_date_support(query_text=query_text, items=evidence_package.items)
+        except TemporalReasoningError:
+            date_supports = []
+            temporal_error = True
+        if date_supports or temporal_error:
+            cited_ids = {citation.chunk_id for citation in response.citations}
+            supported_ids = tuple(dict.fromkeys(
+                support.item.chunk_id for support in date_supports
+                if support.value == date_claim and support.item.chunk_id in cited_ids
+            ))
+            known_ids = {item.chunk_id for item in evidence_package.items}
+            supported = bool(supported_ids) and cited_ids <= known_ids
+            claim = VerifiedClaim(
+                text=response.answer, status="supported" if supported else "unsupported",
+                matched_chunk_ids=supported_ids, missing_terms=() if supported else (str(date_claim),),
+                support_score=1.0 if supported else 0.0,
+            )
+            return VerifierResult(
+                decision="accept" if supported else "refuse",
+                reason=None if supported else "UNSUPPORTED_CLAIMS", claims=(claim,),
+                unsupported_claims_detected=not supported,
+                supported_claim_count=int(supported), unsupported_claim_count=int(not supported),
+            )
     claims = extract_claims(response.answer)
     evidence_text_by_chunk = {
         item.chunk_id: _normalize_text(item.text)

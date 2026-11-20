@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
 import re
 import time
 import uuid
@@ -25,6 +24,7 @@ from app.core.query_analysis import (
     ConversationContext,
     build_conversation_context,
     build_query_plan,
+    build_query_profile,
     final_answer_mode,
     refine_query_plan_for_execution_tier,
     query_plan_metadata,
@@ -106,29 +106,35 @@ _TIER_RANK: dict[ExecutionTier, int] = {
 }
 
 
-def _degraded_reason_for_generation_exception(exc: Exception) -> tuple[str, str]:
+def _missing_information_message(query_text: str) -> str:
+    """Describe the retrieval gap without exposing normalized query tokens as prose."""
+    possessive = re.search(r"['’]s\s+(?P<field>[^?!.]+)", query_text)
+    field = possessive['field'].strip() if possessive else ", ".join(sorted(build_query_profile(query_text).attribute_terms))
+    field = re.split(r"\b(?:is|are|does|do|was|were)\b", field, maxsplit=1)[0].strip()
+    target = f"the {field}" if field and not field.startswith(('the ', 'a ', 'an ')) else field
+    target = target or "the requested information"
+    return f"I could not verify {target} from the passages I retrieved. This does not establish that it is absent from the full document. I can help review a specific section or summarize the available information."
+
+
+def _degraded_reason_for_generation_exception(exc: Exception, *, query_text: str = "") -> tuple[str, str]:
     """Map generator/shaping failures to clearer Standard degraded outcomes."""
 
     message = str(exc).lower()
+    if any(term in message for term in ("session date anchor", "relative date", "calendar-day deadline")):
+        return ("INSUFFICIENT_SUPPORT", "The retrieved passage does not establish a unique event date. I need a reliable source date and a precise date relationship to calculate it.")
     if "meaningful query terms" in message:
         return (
             "QUERY_REQUIRES_CLARIFICATION",
             "Please ask a more specific grounded question so I can search the attached evidence.",
         )
     if "query-aligned support" in message:
-        return (
-            "INSUFFICIENT_QUERY_ALIGNMENT",
-            "I found related material, but not enough evidence that directly answers this question.",
-        )
+        return ("INSUFFICIENT_QUERY_ALIGNMENT", _missing_information_message(query_text))
     if "configured generation provider" in message:
         return (
             "GENERATION_PROVIDER_FAILED",
-            "I do not have an answer for this request because the configured model could not produce a grounded response.",
+            "I could not produce a verified answer because the language-model request or its citation check failed. This is a processing problem; it does not mean the information is missing from your document.",
         )
-    return (
-        "INSUFFICIENT_SUPPORT",
-        "I found some related material, but not enough grounded evidence to answer confidently.",
-    )
+    return ("INSUFFICIENT_SUPPORT", _missing_information_message(query_text))
 
 
 def _evidence_debug_summary(*, selected_evidence_ids: list[str], evidence_package) -> dict[str, object]:
@@ -505,7 +511,7 @@ async def _persist_query_trace(
         query_redacted=query_request.query,
         query_ciphertext=hashlib.sha256(query_request.query.encode("utf-8")).digest(),
         retrieved_chunk_ids=[hit.chunk_id for hit in retrieval_bundle.fused_hits],
-        selected_evidence_ids=[citation.chunk_id for citation in response.citations],
+        selected_evidence_ids=list(evidence_debug.get("selected_evidence_ids", [])) if evidence_debug else [citation.chunk_id for citation in response.citations],
         generator_provider=generator_provider,
         verifier_result=_build_verifier_trace_result(
             response=response,
@@ -592,12 +598,14 @@ def _apply_critical_verification(
     *,
     response: GroundedAnswerResponse,
     evidence_package,
+    query_text: str | None = None,
 ) -> tuple[GroundedAnswerResponse, dict[str, object]]:
     """Apply the first strict verification pass for Critical responses."""
 
     verifier_result = verify_critical_response(
         response=response,
         evidence_package=evidence_package,
+        query_text=query_text,
     )
 
     metadata = {
@@ -888,6 +896,7 @@ async def _run_one_corrective_attempt(
     response, verifier_metadata = _apply_critical_verification(
         response=response,
         evidence_package=evidence_package,
+        query_text=query_request.query,
     )
     if verifier_metadata.get("decision") == "accept":
         response = response.model_copy(
@@ -1064,6 +1073,7 @@ async def _apply_critical_recovery_paths(
             updated_response, updated_metadata = _apply_critical_verification(
                 response=updated_response,
                 evidence_package=updated_evidence_package,
+                query_text=query_text,
             )
             critical_verifier_metadata = {
                 **updated_metadata,
@@ -1530,6 +1540,7 @@ async def execute_standard_query(
                 query_text=query_request.query,
                 evidence_package=evidence_package,
                 agent_instructions=agent_instructions,
+                conversational=agent_id is not None,
             )
             draft_token_usage = draft.token_usage
             response = shape_grounded_response(
@@ -1541,6 +1552,7 @@ async def execute_standard_query(
                 response, critical_verifier_metadata = _apply_critical_verification(
                     response=response,
                     evidence_package=evidence_package,
+                    query_text=query_request.query,
                 )
                 retry_query_text = critical_verifier_metadata.get("retry_query_text")
                 should_retry = (
@@ -1595,7 +1607,7 @@ async def execute_standard_query(
             else:
                 critical_verifier_metadata = None
         except (GroundedGenerationError, ResponseShapingError) as exc:
-            degraded_reason, answer_text = _degraded_reason_for_generation_exception(exc)
+            degraded_reason, answer_text = _degraded_reason_for_generation_exception(exc, query_text=query_request.query)
             response = shape_degraded_response(
                 reason=degraded_reason,
                 answer_text=answer_text,

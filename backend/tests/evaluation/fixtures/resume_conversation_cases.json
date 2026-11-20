@@ -1,0 +1,19 @@
+{
+  "description": "Human-reviewed conversational regressions from the free UI test; synthetic source data, no private résumé copied.",
+  "cases": [
+    {
+      "id": "education_dates_do_not_prove_completion",
+      "source": "Nora Vale\nEDUCATION\nBachelor of Science in Software Engineering May 2021 – July 2025\nBachelor of Arts in Economics February 2022 – December 2026",
+      "question": "Summarize the education and explain what qualifications are confirmed.",
+      "expected_behavior": ["Describe both education entries and their date ranges", "Do not assert two completed degrees", "Explain that graduation or completion status is not explicit"],
+      "grading": "Human review of factual claims against the source, without a token-overlap rejection gate."
+    },
+    {
+      "id": "separate_employment_and_projects",
+      "source": "Nora Vale\nEXPERIENCE\nAI Engineering Lead: Cedar Ltd December 2025 – Present\nJunior Back-End Developer: River Systems December 2022 – October 2024\nPROJECTS\nAI Research Assistant March 2025 – Present: semantic document search.",
+      "question": "What roles has Nora worked in? Explain each.",
+      "expected_behavior": ["Describe the two employment entries", "Keep the AI Research Assistant project separate from employment", "Explain the listed responsibilities and source limits without inventing missing details"],
+      "grading": "Human review; these expectations are eval criteria, not new runtime word lists."
+    }
+  ]
+}

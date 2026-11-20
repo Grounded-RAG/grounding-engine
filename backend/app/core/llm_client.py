@@ -21,13 +21,17 @@ from app.core.query_analysis import (
     is_entity_context_query,
     is_field_extraction_query,
     is_recommendation_query,
+    is_relational_lookup,
+    needs_multi_chunk_exact_support,
     primary_intent,
     query_focus_hints,
     requested_attribute_label,
     score_text_against_query,
+    shares_named_entity,
     tokenize_meaningful_terms,
 )
 from app.core.telemetry import get_logger
+from app.core.temporal import TemporalReasoningError, generate_relative_date_draft
 from app.pipeline.contracts import EvidenceItem, EvidencePackage, GroundedAnswerDraft
 
 logger = get_logger("app.llm_client")
@@ -1977,6 +1981,9 @@ def _render_grounded_answer(
 
     answer_mode = final_answer_mode(profile)
 
+    if answer_mode == "exact_lookup" and is_relational_lookup(profile) and len(top_support) > 1:
+        return " ".join(rendered_parts).strip(), cleaned_snippets
+
     if answer_mode == "arithmetic_qa":
         arithmetic_answer = _render_arithmetic_answer(
             profile=profile,
@@ -2116,6 +2123,13 @@ def generate_grounded_draft(
 ) -> GroundedAnswerDraft:
     """Generate a deterministic grounded answer draft from packaged evidence."""
 
+    try:
+        temporal_draft = generate_relative_date_draft(query_text=query_text, evidence_package=evidence_package)
+    except TemporalReasoningError as exc:
+        raise GroundedGenerationError(str(exc)) from exc
+    if temporal_draft is not None:
+        return temporal_draft
+
     from app.core.telemetry import get_logger
     logger = get_logger("app.llm_client")
 
@@ -2123,6 +2137,11 @@ def generate_grounded_draft(
         raise GroundedGenerationError(
             "Grounded generation requires at least one evidence item."
         )
+
+    from app.core.resume import generate_resume_draft
+    resume_draft = generate_resume_draft(query_text=query_text, evidence_package=evidence_package)
+    if resume_draft is not None:
+        return resume_draft
 
     profile = build_query_profile(query_text)
     logger.info(
@@ -2145,6 +2164,27 @@ def generate_grounded_draft(
         if not snippet or score <= 0:
             continue
         ranked_support.append((score, item, snippet))
+
+    multi_chunk_exact = final_answer_mode(profile) == "exact_lookup" and needs_multi_chunk_exact_support(profile)
+    relational_exact = final_answer_mode(profile) == "exact_lookup" and is_relational_lookup(profile)
+    if relational_exact and ranked_support:
+        # A bridge may have no direct query-word overlap. Keep it when its
+        # explicit entity name links it to already aligned evidence.
+        root = max(ranked_support, key=lambda entry: entry[0])
+        connected = [root[1]]
+        pending = [item for item in evidence_package.items if item.chunk_id != root[1].chunk_id]
+        while pending:
+            additions = [item for item in pending if any(
+                (item.tenant_id, item.namespace_id) == (other.tenant_id, other.namespace_id)
+                and shares_named_entity(item.text, other.text)
+                for other in connected
+            )]
+            if not additions:
+                break
+            connected.extend(additions)
+            pending = [item for item in pending if item not in additions]
+        scored = {entry[1].chunk_id: entry for entry in ranked_support}
+        ranked_support = [scored.get(item.chunk_id, (1.0, item, item.text)) for item in connected]
 
     logger.info(
         "local_generation_scored",
@@ -2203,6 +2243,7 @@ def generate_grounded_draft(
 
     if (
         final_answer_mode(profile) != "arithmetic_qa"
+        and not relational_exact
         and final_answer_mode(profile) != "event_lookup"
         and final_answer_mode(profile) != "list_or_recommendation"
         and (
@@ -2246,8 +2287,10 @@ def generate_grounded_draft(
     top_support: list[tuple[float, EvidenceItem, str]] = []
     covered_query_terms: set[str] = set()
     max_support_items = _field_query_support_limit(profile)
+    if multi_chunk_exact:
+        max_support_items = len(evidence_package.items)
 
-    if final_answer_mode(profile) == "arithmetic_qa":
+    if final_answer_mode(profile) == "arithmetic_qa" or relational_exact:
         top_support = ranked_support[:max_support_items]
     else:
         for entry in ranked_support:
