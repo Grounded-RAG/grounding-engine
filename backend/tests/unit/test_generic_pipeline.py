@@ -1,9 +1,12 @@
-"""Shared pipeline contract regressions."""
+"""One provider path for arbitrary questions; no runtime semantic oracles."""
+
 from dataclasses import replace
 from unittest.mock import AsyncMock
 from uuid import uuid4
+
 import pytest
-from app.pipeline.contracts import EvidenceItem,EvidencePackage,GroundedAnswerDraft
+
+from app.pipeline.contracts import EvidenceItem, EvidencePackage, GroundedAnswerDraft
 from app.services.generation import generate_answer_from_evidence
 
 
@@ -85,6 +88,48 @@ async def test_ordered_conversation_is_sent_without_becoming_source_evidence(
     assert package.items[0].text == evidence().items[0].text
 
 
+def test_source_selection_does_not_depend_on_question_type():
+    from app.pipeline.contracts import FusedRetrievedChunk
+    from app.services.evidence import package_evidence
+    from app.services.retrieval import RetrievalBundle
+
+    item = evidence().items[0]
+    hit = FusedRetrievedChunk(
+        item.chunk_id,
+        item.tenant_id,
+        item.namespace_id,
+        item.document_id,
+        0,
+        item.text,
+        0.9,
+        ("dense",),
+    )
+    bundle = RetrievalBundle(
+        [],
+        [],
+        [
+            hit,
+            replace(
+                hit,
+                chunk_id="two",
+                chunk_index=1,
+                text="Earlier work history.",
+                fused_score=0.8,
+            ),
+        ],
+    )
+    results = [
+        package_evidence(bundle, query_text=q, limit=2).selected_evidence_ids
+        for q in [
+            "When did it happen?",
+            "What roles are listed?",
+            "Summarize this.",
+            "Hi",
+        ]
+    ]
+    assert results == [["one", "two"]] * 4
+
+
 def test_refusal_explanation_survives_without_a_magic_sentence():
     from app.services.response_shaping import shape_grounded_response
 
@@ -121,6 +166,25 @@ def test_shared_prompt_has_no_question_or_document_type_instructions():
     assert "Session date: 2024-03-01" in user
     assert "query_kind=" not in user
     assert "focus_hints" not in user
+
+
+def test_runtime_does_not_dispatch_by_question_type():
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).parents[2] / "app"
+    assert not (root / "core/resume.py").exists()
+    assert not (root / "core/temporal.py").exists()
+    for path in root.rglob("*.py"):
+        tree = ast.parse(path.read_text())
+        for node in ast.walk(tree):
+            if isinstance(node, ast.If):
+                selectors = [
+                    n.attr for n in ast.walk(node.test) if isinstance(n, ast.Attribute)
+                ]
+                assert not {"query_kind", "answer_mode"} & set(selectors), str(path)
+            if isinstance(node, ast.ImportFrom) and node.module:
+                assert not node.module.endswith((".resume", ".temporal")), str(path)
 
 
 @pytest.mark.asyncio

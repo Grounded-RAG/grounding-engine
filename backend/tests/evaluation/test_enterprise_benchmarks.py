@@ -176,6 +176,8 @@ def test_execution_tiers_do_not_change_question_planning_or_override_evidence_bu
     standard_score = 0
     enterprise_score = 0
 
+    standard_score += len(standard_comparison_plan.retrieval_queries)
+    enterprise_score += len(enterprise_comparison_plan.retrieval_queries)
 
     standard_score += len(
         {item.document_id for item in standard_comparison_package.items}
@@ -188,6 +190,10 @@ def test_execution_tiers_do_not_change_question_planning_or_override_evidence_bu
     enterprise_score += len(enterprise_multi_part_package.items)
 
     assert enterprise_score == standard_score
+    assert (
+        enterprise_comparison_plan.retrieval_queries
+        == standard_comparison_plan.retrieval_queries
+    )
     assert len(enterprise_comparison_package.items) == 2
     assert len(enterprise_multi_part_package.items) == 1
 
