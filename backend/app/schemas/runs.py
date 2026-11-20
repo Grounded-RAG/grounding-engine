@@ -43,7 +43,7 @@ class RunResponse(BaseModel):
     query: str = Field(min_length=1)
     answer: str = Field(min_length=1)
     citations: list[CitationResponse]
-    confidence_score: float = Field(ge=0.0, le=1.0)
+    confidence_score: float = Field(ge=0.0, le=1.0, description="Legacy uncalibrated retrieval diagnostic; not a probability of correctness or a completeness score.")
     confidence_label: Literal["low", "medium", "high"]
     support_summary: Literal["grounded", "partial", "insufficient"]
     verification_status: Literal["passed", "degraded"]
