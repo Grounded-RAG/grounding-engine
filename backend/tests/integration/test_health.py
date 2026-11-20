@@ -1,8 +1,26 @@
 """Integration tests for basic application endpoints."""
 
 from fastapi.testclient import TestClient
+import asyncio
 
 from app.api.v1 import health as health_module
+from app.core.database import dispose_database
+from app.main import create_app
+
+
+def test_repeated_app_lifespans_release_database_connections_on_their_own_loop(caplog) -> None:
+    """Closing one API instance must not leave its pooled connections for the next loop."""
+
+    try:
+        for _ in range(2):
+            with TestClient(create_app()) as api:
+                response = api.get("/health/ready")
+                assert response.status_code == 200
+                assert response.json()["checks"]["database"] == "ok"
+    finally:
+        asyncio.run(dispose_database())
+    assert "attached to a different loop" not in caplog.text
+    assert "Event loop is closed" not in caplog.text
 
 
 def test_root_returns_service_metadata(client: TestClient) -> None:
