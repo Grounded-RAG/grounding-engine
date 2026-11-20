@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     retrieval_overfetch_factor: int = 4
     retrieval_mode: RetrievalMode = "dense_only"
     rrf_smoothing_constant: int = 60
-    evidence_package_limit: int = 3
+    evidence_package_limit: int = 8
     enterprise_enabled: bool = True
     enterprise_trace_metadata_enabled: bool = True
     enterprise_auto_routing_enabled: bool = True

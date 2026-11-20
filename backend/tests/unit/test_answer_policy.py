@@ -110,7 +110,7 @@ def test_supported_event_explanation_is_not_rejected_for_two_sentences():
     )
 
 
-def test_local_resume_summary_expands_with_cited_responsibilities():
+def test_local_source_preview_does_not_simulate_a_resume_answer():
     text = "Nora Vale: Finance Manager\nWORK EXPERIENCE\nFinance Manager: Cedar Advisory Ltd\n03/2023 - Present\nResponsible for preparing quarterly accounts and reviewing budget variances. General Accountant: River Data Centre PLC\n05/2022 - Present\nPrepared monthly reconciliations and processed payroll.\nEDUCATION\nBachelor of Accounting\nSKILLS\nFinancial reporting"
     evidence = package(text)
     answer = generate_grounded_draft(
@@ -121,7 +121,8 @@ def test_local_resume_summary_expands_with_cited_responsibilities():
     assert "quarterly accounts" in answer.answer_text
     assert "monthly reconciliations" in answer.answer_text
     assert "Present" in answer.answer_text
-    assert len(answer.answer_text.split()) > 65
+    assert "Source preview" in answer.answer_text
+    assert text in answer.answer_text
     for quote in answer.citation_snippets.values():
         assert " ".join(quote.split()) in " ".join(text.split())
 

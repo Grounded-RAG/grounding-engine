@@ -71,10 +71,22 @@ def shape_grounded_response(
 ) -> GroundedAnswerResponse:
     """Shape a grounded draft and evidence package into a structured response."""
 
-    evidence_by_chunk_id = {
-        item.chunk_id: item
-        for item in evidence_package.items
-    }
+    if draft.is_refusal:
+        if draft.cited_evidence_ids or draft.citation_snippets:
+            raise ResponseShapingError("Refusals must not claim source support.")
+        return shape_degraded_response(
+            reason="INSUFFICIENT_SUPPORT"
+            if evidence_package.items
+            else "NO_GROUNDED_EVIDENCE",
+            answer_text=draft.answer_text,
+        ).model_copy(
+            update={
+                "generator_provider": draft.generator_provider,
+                **provider_metadata(draft.generator_provider),
+            }
+        )
+
+    evidence_by_chunk_id = {item.chunk_id: item for item in evidence_package.items}
 
     cited_items: list[EvidenceItem] = []
     seen_chunk_ids: set[str] = set()
@@ -91,7 +103,9 @@ def shape_grounded_response(
         seen_chunk_ids.add(chunk_id)
 
     if not cited_items:
-        raise ResponseShapingError("Structured responses require at least one citation.")
+        raise ResponseShapingError(
+            "Structured responses require at least one citation."
+        )
 
     citations = [
         CitationResponse(
@@ -99,7 +113,9 @@ def shape_grounded_response(
             chunk_id=item.chunk_id,
             document_id=item.document_id,
             chunk_index=item.chunk_index,
-            quote=_normalize_quote(draft.citation_snippets.get(item.chunk_id) or item.text),
+            quote=_normalize_quote(
+                draft.citation_snippets.get(item.chunk_id) or item.text
+            ),
         )
         for item in cited_items
     ]

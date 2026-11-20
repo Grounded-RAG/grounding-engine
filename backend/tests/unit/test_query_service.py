@@ -340,6 +340,7 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(monk
                 "cited_evidence_ids": ["chunk-1"],
                 "citation_snippets": {"chunk-1": "Programming Languages: Python, Go, TypeScript"},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 1.0,
                 "source_diversity": 2,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1142,6 +1143,7 @@ async def test_execute_standard_query_persists_critical_request_trace_metadata(m
                 "cited_evidence_ids": ["chunk-1"],
                 "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1209,6 +1211,7 @@ async def test_execute_standard_query_runs_critical_verifier_when_enabled(monkey
                 "cited_evidence_ids": ["chunk-1"],
                 "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1275,6 +1278,7 @@ async def test_execute_standard_query_degrades_partial_critical_claims(monkeypat
                 "cited_evidence_ids": ["chunk-1"],
                 "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1341,6 +1345,7 @@ async def test_execute_standard_query_degrades_critical_contradictions(monkeypat
                     "chunk-2": "Grounded does not support tenant-safe uploads.",
                 },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 2,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1434,6 +1439,7 @@ async def test_execute_standard_query_retries_critical_support_once(monkeypatch)
                 "cited_evidence_ids": [chunk_id],
                 "citation_snippets": {chunk_id: text},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1474,6 +1480,7 @@ async def test_execute_standard_query_retries_critical_support_once(monkeypatch)
 @pytest.mark.asyncio()
 async def test_execute_standard_query_persists_critical_policy_metadata(monkeypatch) -> None:
     """Critical traces should persist policy visibility for external and internal recovery."""
+    monkeypatch.setattr("app.services.query.generate_answer_from_evidence", _source_fixture)
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
@@ -1518,6 +1525,7 @@ async def test_execute_standard_query_persists_critical_policy_metadata(monkeypa
 @pytest.mark.asyncio()
 async def test_execute_standard_query_persists_internal_model_retrieval_policy(monkeypatch) -> None:
     """Critical traces should show when internal model retrieval is policy-enabled."""
+    monkeypatch.setattr("app.services.query.generate_answer_from_evidence", _source_fixture)
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
@@ -1614,6 +1622,7 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
                 "cited_evidence_ids": ["chunk-1"],
                 "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
@@ -1680,3 +1689,9 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
     assert result.response.confidence_label == "low"
     assert result.response.degraded_reasons
     assert trace.verifier_result["critical_verifier"]["recovery_paths"]["internal_model_retrieval"]["used"] is True
+
+
+async def _source_fixture(**kwargs):
+    from app.pipeline.contracts import GroundedAnswerDraft
+    item=kwargs['evidence_package'].items[0]
+    return GroundedAnswerDraft(item.text+' ['+item.citation_id+']',[item.chunk_id],{item.chunk_id:item.text},'fixture')

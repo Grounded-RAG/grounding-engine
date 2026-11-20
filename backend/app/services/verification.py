@@ -7,7 +7,6 @@ from dataclasses import dataclass
 
 
 from app.core.flags import is_semantic_verification_enabled
-from app.core.temporal import TemporalReasoningError, parse_calendar_date, relative_date_support
 from app.pipeline.contracts import EvidencePackage
 from app.schemas.query import GroundedAnswerResponse
 
@@ -18,7 +17,23 @@ _TOKEN_PATTERN = re.compile(r"[a-z0-9]+")
 _WORD_BOUNDARY_PATTERN_CACHE: dict[str, re.Pattern[str]] = {}
 
 # Negation words for contradiction detection.
-_NEGATION_TERMS = {"not", "no", "never", "without", "cannot", "cant", "doesnt", "isnt", "wont", "hasnt", "havent", "didnt", "arent", "wasnt", "werent"}
+_NEGATION_TERMS = {
+    "not",
+    "no",
+    "never",
+    "without",
+    "cannot",
+    "cant",
+    "doesnt",
+    "isnt",
+    "wont",
+    "hasnt",
+    "havent",
+    "didnt",
+    "arent",
+    "wasnt",
+    "werent",
+}
 
 # Antonym pairs — if a claim contains one side and evidence contains the other
 # (or vice versa), the evidence contradicts the claim.
@@ -59,16 +74,38 @@ _ANTONYM_PAIRS: tuple[tuple[str, str], ...] = (
 )
 
 _STOPWORDS = {
-    "a", "an", "and", "are", "as", "at", "be", "by", "for", "from",
-    "in", "is", "it", "of", "on", "or", "that", "the", "this", "to", "with",
+    "a",
+    "an",
+    "and",
+    "are",
+    "as",
+    "at",
+    "be",
+    "by",
+    "for",
+    "from",
+    "in",
+    "is",
+    "it",
+    "of",
+    "on",
+    "or",
+    "that",
+    "the",
+    "this",
+    "to",
+    "with",
 }
 _LOW_SIGNAL_CLAIM_TERMS = {
-    "grounded", "support", "supports", "supported", "using", "uses", "system",
+    "grounded",
+    "support",
+    "supports",
+    "supported",
+    "using",
+    "uses",
+    "system",
 }
-_RETRY_TERM_PRIORITY = {
-    "supported", "supports", "export", "exports", "offline", "online",
-    "upload", "uploads", "tenant", "safe",
-}
+
 
 # Morphological suffix stripping — order matters: longest first.
 _MORPH_SUFFIXES = ("tion", "ing", "tion", "ers", "ed", "es", "er", "ly", "s")
@@ -87,9 +124,7 @@ def _morph_root(term: str) -> str:
 def _word_boundary_pattern(term: str) -> re.Pattern[str]:
     """Return a compiled word-boundary regex for one term, cached."""
     if term not in _WORD_BOUNDARY_PATTERN_CACHE:
-        _WORD_BOUNDARY_PATTERN_CACHE[term] = re.compile(
-            r"\b" + re.escape(term) + r"\b"
-        )
+        _WORD_BOUNDARY_PATTERN_CACHE[term] = re.compile(r"\b" + re.escape(term) + r"\b")
     return _WORD_BOUNDARY_PATTERN_CACHE[term]
 
 
@@ -148,9 +183,7 @@ def _rank_retry_terms(*, claims: tuple[VerifiedClaim, ...]) -> tuple[str, ...]:
             if term not in ranked_terms:
                 ranked_terms.append(term)
 
-    prioritized = [term for term in ranked_terms if term in _RETRY_TERM_PRIORITY]
-    remaining = [term for term in ranked_terms if term not in _RETRY_TERM_PRIORITY]
-    return tuple(prioritized + remaining)
+    return tuple(ranked_terms)
 
 
 def extract_claims(answer_text: str) -> tuple[str, ...]:
@@ -198,7 +231,11 @@ def _antonym_contradiction(claim_norm: str, evidence_norm: str) -> bool:
     # Numeric contradiction: both texts have numbers but they differ.
     claim_numbers = _extract_numbers(claim_norm)
     evidence_numbers = _extract_numbers(evidence_norm)
-    if claim_numbers and evidence_numbers and claim_numbers.isdisjoint(evidence_numbers):
+    if (
+        claim_numbers
+        and evidence_numbers
+        and claim_numbers.isdisjoint(evidence_numbers)
+    ):
         # Only flag as contradiction if there is meaningful term overlap
         # (i.e., they are talking about the same thing).
         claim_terms_set = set(_TOKEN_PATTERN.findall(claim_norm)) - _STOPWORDS
@@ -286,16 +323,14 @@ def _assess_claim_against_evidence_semantic(
             matched_terms = tuple(
                 term for term in terms if _term_in_text(term, evidence_text)
             )
-            missing_terms = tuple(
-                term for term in terms if term not in matched_terms
-            )
+            missing_terms = tuple(term for term in terms if term not in matched_terms)
             base_score = len(matched_terms) / len(terms)
 
             # Bigram bonus: each matching bigram phrase lifts the score slightly.
-            bigram_matches = sum(
-                1 for bg in bigrams if bg in evidence_text
+            bigram_matches = sum(1 for bg in bigrams if bg in evidence_text)
+            bigram_bonus = (
+                (bigram_matches / max(len(bigrams), 1)) * 0.15 if bigrams else 0.0
             )
-            bigram_bonus = (bigram_matches / max(len(bigrams), 1)) * 0.15 if bigrams else 0.0
             score = min(1.0, base_score + bigram_bonus)
 
         evidence_norm = evidence_text
@@ -305,8 +340,10 @@ def _assess_claim_against_evidence_semantic(
         # 1. Antonym-pair or numeric polarity flip.
         # 2. Negation-flip: negation presence differs AND there are matched terms
         #    (so we know both texts discuss the same subject).
-        antonym_contradicts = bool(terms) and matched_terms and _antonym_contradiction(
-            claim_norm, evidence_norm
+        antonym_contradicts = (
+            bool(terms)
+            and matched_terms
+            and _antonym_contradiction(claim_norm, evidence_norm)
         )
         negation_contradicts = (
             bool(terms)
@@ -315,7 +352,15 @@ def _assess_claim_against_evidence_semantic(
             # Require the negation to be "near" a matched term (within 40 chars).
             and any(
                 any(
-                    abs(m.start() - (evidence_norm.find(term) if evidence_norm.find(term) != -1 else 9999)) < 40
+                    abs(
+                        m.start()
+                        - (
+                            evidence_norm.find(term)
+                            if evidence_norm.find(term) != -1
+                            else 9999
+                        )
+                    )
+                    < 40
                     for term in matched_terms
                 )
                 for neg in _NEGATION_TERMS
@@ -373,7 +418,11 @@ def _assess_claim_against_evidence_lexical(
             score = len(matched_terms) / len(terms)
 
         evidence_has_negation = _contains_negation(evidence_text)
-        contradicts = bool(terms) and bool(matched_terms) and claim_has_negation != evidence_has_negation
+        contradicts = (
+            bool(terms)
+            and bool(matched_terms)
+            and claim_has_negation != evidence_has_negation
+        )
 
         assessment = _EvidenceAssessment(
             chunk_id=chunk_id,
@@ -417,37 +466,9 @@ def verify_critical_response(
     query_text: str | None = None,
 ) -> VerifierResult:
     """Verify one grounded response against the currently selected evidence package."""
-    date_claim = parse_calendar_date(re.sub(r"\[[A-Z]\d+\]", "", response.answer).strip())
-    if query_text is not None and date_claim is not None:
-        temporal_error = False
-        try:
-            date_supports = relative_date_support(query_text=query_text, items=evidence_package.items)
-        except TemporalReasoningError:
-            date_supports = []
-            temporal_error = True
-        if date_supports or temporal_error:
-            cited_ids = {citation.chunk_id for citation in response.citations}
-            supported_ids = tuple(dict.fromkeys(
-                support.item.chunk_id for support in date_supports
-                if support.value == date_claim and support.item.chunk_id in cited_ids
-            ))
-            known_ids = {item.chunk_id for item in evidence_package.items}
-            supported = bool(supported_ids) and cited_ids <= known_ids
-            claim = VerifiedClaim(
-                text=response.answer, status="supported" if supported else "unsupported",
-                matched_chunk_ids=supported_ids, missing_terms=() if supported else (str(date_claim),),
-                support_score=1.0 if supported else 0.0,
-            )
-            return VerifierResult(
-                decision="accept" if supported else "refuse",
-                reason=None if supported else "UNSUPPORTED_CLAIMS", claims=(claim,),
-                unsupported_claims_detected=not supported,
-                supported_claim_count=int(supported), unsupported_claim_count=int(not supported),
-            )
     claims = extract_claims(response.answer)
     evidence_text_by_chunk = {
-        item.chunk_id: _normalize_text(item.text)
-        for item in evidence_package.items
+        item.chunk_id: _normalize_text(item.text) for item in evidence_package.items
     }
 
     verified_claims: list[VerifiedClaim] = []
@@ -545,4 +566,3 @@ def verify_critical_response(
         retry_query_text=retry_query_text,
         contradiction_detected=contradiction_detected,
     )
-

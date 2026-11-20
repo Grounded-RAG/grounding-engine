@@ -184,6 +184,7 @@ async def test_generate_answer_from_evidence_delegates_to_generation_backend(mon
     )
 
     assert "Grounded returns answers anchored in retrieved evidence. [E001]" in draft.answer_text
+    assert "Source preview" in draft.answer_text
     assert draft.generator_provider == "local-grounded-v1"
     assert draft.support_coverage == 1.0
 

@@ -226,9 +226,18 @@ def build_capabilities_response(
         ],
         features=_build_feature_capabilities(),
         answer_backend=AnswerBackendResponse(
-            kind="extractive" if get_settings().generator_backend == "local_grounded_v1" else "language_model",
-            label="Local extractive mode — no language model" if get_settings().generator_backend == "local_grounded_v1" else "Language model",
-            model=(get_settings().openai_model if get_settings().generator_backend == "openai_compatible_v1"
-                   else get_settings().gemini_model if get_settings().generator_backend == "gemini_v1" else None),
+            kind="extractive"
+            if get_settings().generator_backend == "local_grounded_v1"
+            else "language_model",
+            label="Local source preview — no language model"
+            if get_settings().generator_backend == "local_grounded_v1"
+            else "Language model",
+            model=(
+                get_settings().openai_model
+                if get_settings().generator_backend == "openai_compatible_v1"
+                else get_settings().gemini_model
+                if get_settings().generator_backend == "gemini_v1"
+                else None
+            ),
         ),
     )

@@ -24,7 +24,9 @@ def _source_span(snippet: str, source: str) -> str:
     # enclosing span, including omitted words, rather than manufacturing a quote.
     parts = [
         part.strip()
-        for part in re.split(r"\s*(?:\.{3}|…)\s*|(?<=[.!?])\s+", snippet)
+        for part in re.split(
+            r"\s*(?:\.{3}|…|\[contact removed\])\s*|(?<=[.!?])\s+", snippet
+        )
         if part.strip()
     ]
     if len(parts) < 2:
