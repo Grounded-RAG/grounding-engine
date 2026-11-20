@@ -74,6 +74,16 @@ class FakeQdrantClient:
         )
 
 
+def test_delete_dense_points_is_a_noop_when_collection_has_not_been_created(monkeypatch) -> None:
+    """A first upload must reach upsert's collection creation instead of failing cleanup."""
+
+    client = FakeQdrantClient()
+    client.deletes = []
+    monkeypatch.setattr("app.core.qdrant_client.get_qdrant_client", lambda: client)
+    delete_dense_points_for_document(tenant_id=uuid.uuid4(), document_id=uuid.uuid4())
+    assert client.deletes == []
+
+
 def test_ensure_qdrant_collection_creates_missing_collection(monkeypatch) -> None:
     """Qdrant helper should create the configured collection when missing."""
 
