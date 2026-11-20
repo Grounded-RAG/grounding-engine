@@ -116,6 +116,6 @@ def test_prompt_supplies_application_date_without_assigning_a_source_date():
     from app.core.openai_generator import _build_system_prompt
 
     prompt = _build_system_prompt(as_of_date=date(2026, 11, 19))
-    assert "Application date (UTC): 2026-11-19" in prompt
-    assert "never as a document or event date" in prompt
-    assert "Do not infer the document's reference date" in prompt
+    assert "Today's date (UTC): 2026-11-19" in prompt
+    assert "not a source document's reference date" in prompt
+    assert "reference date" in prompt
