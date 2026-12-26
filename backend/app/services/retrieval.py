@@ -635,7 +635,6 @@ async def retrieve_hybrid_candidates(
     )
     logger.debug(
         "retrieval_results",
-        query_text=query_text,
         retrieval_mode=retrieval_mode,
         sparse_count=len(sparse_hits),
         dense_count=len(dense_hits),
@@ -645,7 +644,6 @@ async def retrieve_hybrid_candidates(
                 "chunk_id": hit.chunk_id,
                 "rank": index,
                 "score": hit.fused_score,
-                "text_preview": hit.text[:200],
             }
             for index, hit in enumerate(fused_hits[:5], start=1)
         ],
