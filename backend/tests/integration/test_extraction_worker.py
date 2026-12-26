@@ -10,11 +10,9 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 import psycopg
-import pytest
 from docx import Document as DocxDocument
 
 from app.config import get_settings
-from app.core.database import dispose_database
 from app.core.storage import StorageError, delete_object, download_bytes, upload_bytes
 from app.models import (
     DocumentStatus,
@@ -196,7 +194,6 @@ def _cleanup_seeded_extraction_fixture(seed: SeededExtractionJobData) -> None:
             cursor.execute("delete from documents where tenant_id = %s", (seed.tenant_id,))
             cursor.execute("delete from namespaces where tenant_id = %s", (seed.tenant_id,))
             cursor.execute("delete from tenants where tenant_id = %s", (seed.tenant_id,))
-    asyncio.run(dispose_database())
 
 
 def _fetch_document_and_job(seed: SeededExtractionJobData) -> tuple[tuple, tuple]:
@@ -227,7 +224,7 @@ def _fetch_document_and_job(seed: SeededExtractionJobData) -> tuple[tuple, tuple
     return document_row, job_row
 
 
-def test_run_extraction_job_extracts_txt_artifact() -> None:
+def test_run_extraction_job_extracts_txt_artifact(async_runner: asyncio.Runner) -> None:
     """TXT extraction should create a normalized artifact and keep processing active."""
 
     seed = _seed_extraction_fixture(
@@ -237,7 +234,7 @@ def test_run_extraction_job_extracts_txt_artifact() -> None:
         title="manual",
     )
     try:
-        result = asyncio.run(run_extraction_job(seed.job_id))
+        result = async_runner.run(run_extraction_job(seed.job_id))
 
         assert result.run.status is IngestionJobStatus.RUNNING
         assert result.run.document_status is DocumentStatus.PROCESSING
@@ -253,7 +250,7 @@ def test_run_extraction_job_extracts_txt_artifact() -> None:
         _cleanup_seeded_extraction_fixture(seed)
 
 
-def test_run_extraction_job_enriches_docx_metadata() -> None:
+def test_run_extraction_job_enriches_docx_metadata(async_runner: asyncio.Runner) -> None:
     """DOCX extraction should enrich stored title and publication metadata."""
 
     docx = DocxDocument()
@@ -270,7 +267,7 @@ def test_run_extraction_job_enriches_docx_metadata() -> None:
         title="docx-title",
     )
     try:
-        result = asyncio.run(run_extraction_job(seed.job_id))
+        result = async_runner.run(run_extraction_job(seed.job_id))
 
         assert result.extracted_document.title == "DOCX Metadata Title"
         assert result.extracted_document.published_at == datetime(
@@ -296,7 +293,7 @@ def test_run_extraction_job_enriches_docx_metadata() -> None:
         _cleanup_seeded_extraction_fixture(seed)
 
 
-def test_run_extraction_job_fails_empty_text_documents() -> None:
+def test_run_extraction_job_fails_empty_text_documents(async_runner: asyncio.Runner) -> None:
     """Empty extracted content should fail the ingestion job cleanly."""
 
     seed = _seed_extraction_fixture(
@@ -306,7 +303,7 @@ def test_run_extraction_job_fails_empty_text_documents() -> None:
         title="empty",
     )
     try:
-        result = asyncio.run(run_extraction_job(seed.job_id))
+        result = async_runner.run(run_extraction_job(seed.job_id))
 
         assert result.run.status is IngestionJobStatus.FAILED
         assert result.run.document_status is DocumentStatus.FAILED

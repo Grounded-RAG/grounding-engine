@@ -25,7 +25,7 @@ def support_summary_for_response(
     degraded_reasons: list[str],
     citation_count: int,
 ) -> SupportSummary:
-    """Summarize whether the final answer is grounded, partial, or insufficient."""
+    """Use explicit verification outcomes, never the legacy numeric rank diagnostic."""
 
     normalized_reasons = {reason.strip().upper() for reason in degraded_reasons if reason.strip()}
     if citation_count == 0 or normalized_reasons & {
@@ -38,8 +38,6 @@ def support_summary_for_response(
     }:
         return "insufficient"
     if normalized_reasons & {"PARTIAL_EVIDENCE", "AMBIGUOUS_SUPPORT"}:
-        return "partial"
-    if confidence_score < 0.45:
         return "partial"
     return "grounded"
 

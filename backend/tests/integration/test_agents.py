@@ -37,6 +37,8 @@ def agent_auth_env(monkeypatch) -> str:
 
     salt = "integration-test-api-key-salt"
     monkeypatch.setenv("API_KEY_SALT", salt)
+    monkeypatch.setenv("ENTERPRISE_ENABLED", "true")
+    monkeypatch.setenv("CRITICAL_ENABLED", "true")
     get_settings.cache_clear()
     yield salt
     get_settings.cache_clear()
@@ -351,6 +353,21 @@ def test_agent_create_defaults_include_thinking_when_enterprise_is_live(
     payload = response.json()
     assert payload["default_mode"] == "auto"
     assert payload["allowed_modes"] == ["auto", "instant", "thinking", "verified"]
+
+
+def test_agent_create_excludes_verified_when_critical_is_disabled(
+    agent_client: TestClient, seeded_agent_data: SeededAgentData, monkeypatch,
+) -> None:
+    """An available Enterprise tier must not imply that Critical is enabled."""
+
+    monkeypatch.setenv("CRITICAL_ENABLED", "false")
+    get_settings.cache_clear()
+    response = agent_client.post(
+        "/v1/agents", headers={"X-API-Key": seeded_agent_data.raw_api_key},
+        json={"workspace_id": str(seeded_agent_data.workspace_id), "name": "Standard Modes Agent"},
+    )
+    assert response.status_code == 201
+    assert response.json()["allowed_modes"] == ["auto", "instant", "thinking"]
 
 
 def test_agent_attach_dataset_requires_same_workspace(

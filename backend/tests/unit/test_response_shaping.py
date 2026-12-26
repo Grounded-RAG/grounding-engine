@@ -153,8 +153,8 @@ def test_shape_degraded_response_returns_structured_fallback() -> None:
     assert response.degraded_reasons == ["NO_GROUNDED_EVIDENCE"]
 
 
-def test_shape_grounded_response_degrades_low_confidence_support() -> None:
-    """Weak support should still return the answer but mark it degraded."""
+def test_shape_grounded_response_does_not_degrade_from_legacy_ranking_score() -> None:
+    """Retrieval rank is not a factual-support verdict."""
 
     item = _evidence_item(
         citation_id="E001",
@@ -178,15 +178,15 @@ def test_shape_grounded_response_degrades_low_confidence_support() -> None:
 
     response = shape_grounded_response(draft=draft, evidence_package=package)
 
-    assert response.verification_status == "degraded"
-    assert response.degraded_reasons == ["LOW_CONFIDENCE_SUPPORT"]
+    assert response.verification_status == "passed"
+    assert response.degraded_reasons == []
     assert response.confidence_score < 0.25
-    assert response.confidence_label == "low"
-    assert response.support_summary == "insufficient"
+    assert response.confidence_label == "low"  # Legacy API diagnostic only.
+    assert response.support_summary == "grounded"
 
 
-def test_shape_grounded_response_trims_long_citation_quotes() -> None:
-    """Citation quotes should stay compact enough for the inspector UI."""
+def test_shape_grounded_response_preserves_verified_long_citation_quotes() -> None:
+    """API citations must retain the verified source, including distant date anchors."""
 
     long_sentence = (
         "Grounded keeps evidence traceable across retrieval, packaging, generation, and product inspection "
@@ -216,12 +216,11 @@ def test_shape_grounded_response_trims_long_citation_quotes() -> None:
 
     assert response.provider_fallback_used is True
     assert response.provider_fallback_from == "gemini_v1"
-    assert response.citations[0].quote.endswith("...")
-    assert len(response.citations[0].quote) <= 220
+    assert response.citations[0].quote == long_sentence
 
 
-def test_shape_grounded_response_marks_partial_support_without_full_degradation() -> None:
-    """Moderate support should stay grounded but be labeled partial for trust UI."""
+def test_shape_grounded_response_does_not_treat_source_fraction_as_claim_coverage() -> None:
+    """A fraction of cited source chunks is not a fraction of supported claims."""
 
     item = _evidence_item(
         citation_id="E001",
@@ -246,13 +245,13 @@ def test_shape_grounded_response_marks_partial_support_without_full_degradation(
     response = shape_grounded_response(draft=draft, evidence_package=package)
 
     assert response.verification_status == "passed"
-    assert response.support_summary == "partial"
-    assert response.degraded_reasons == ["PARTIAL_EVIDENCE"]
+    assert response.support_summary == "grounded"
+    assert response.degraded_reasons == []
     assert response.confidence_label in {"low", "medium"}
 
 
-def test_shape_grounded_response_marks_ambiguous_support_for_multi_citation_answer() -> None:
-    """Moderate multi-citation support should be surfaced as ambiguous rather than fully grounded."""
+def test_shape_grounded_response_does_not_invent_ambiguity_from_a_weighted_score() -> None:
+    """Only actual verification findings may establish ambiguity."""
 
     first = _evidence_item(
         citation_id="E001",
@@ -289,5 +288,5 @@ def test_shape_grounded_response_marks_ambiguous_support_for_multi_citation_answ
     response = shape_grounded_response(draft=draft, evidence_package=package)
 
     assert response.verification_status == "passed"
-    assert response.support_summary == "partial"
-    assert response.degraded_reasons == ["AMBIGUOUS_SUPPORT"]
+    assert response.support_summary == "grounded"
+    assert response.degraded_reasons == []

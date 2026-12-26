@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 import uuid
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -12,11 +13,47 @@ from app.core.query_analysis import QueryPlan, QueryProfile
 from app.models import ExecutionTier, FreshnessProfile
 from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
 from app.services.retrieval import (
+    RetrievalError,
     dense_retrieve_chunks,
     fuse_retrieval_hits,
     retrieve_hybrid_candidates,
     sparse_retrieve_chunks,
 )
+
+
+@pytest.mark.asyncio()
+async def test_dense_embedding_timeout_returns_retrieval_error(monkeypatch) -> None:
+    async def timeout_embed(*args, **kwargs):
+        raise TimeoutError("provider timed out")
+
+    monkeypatch.setattr("app.services.retrieval.embed_texts", timeout_embed)
+    with pytest.raises(RetrievalError, match="embed"):
+        await dense_retrieve_chunks(
+            tenant_id=uuid.uuid4(), namespace_id=uuid.uuid4(), query_text="hybrid retrieval",
+        )
+
+
+@pytest.mark.asyncio()
+async def test_dense_search_does_not_block_request_event_loop(monkeypatch) -> None:
+    """The synchronous vector client must run outside the request event loop."""
+
+    event_loop_thread = threading.get_ident()
+    search_threads: list[int] = []
+
+    async def fake_embed(*args, **kwargs):
+        return [SimpleNamespace(vector=[0.1, 0.2])]
+
+    def fake_search(**kwargs):
+        search_threads.append(threading.get_ident())
+        return []
+
+    monkeypatch.setattr("app.services.retrieval.embed_texts", fake_embed)
+    monkeypatch.setattr("app.services.retrieval.search_dense_points", fake_search)
+    assert await dense_retrieve_chunks(
+        tenant_id=uuid.uuid4(), namespace_id=uuid.uuid4(), query_text="hybrid retrieval",
+    ) == []
+    assert len(search_threads) == 1
+    assert search_threads[0] != event_loop_thread
 
 
 class FakeAsyncResult:
@@ -359,7 +396,7 @@ async def test_retrieve_hybrid_candidates_runs_dense_path_only_when_sparse_disab
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_reranks_for_answerable_name_query(monkeypatch) -> None:
+async def test_retrieve_hybrid_candidates_uses_rrf_without_name_question_boosts(monkeypatch) -> None:
     """Hybrid retrieval should surface more directly answerable chunks for field-style questions."""
 
     tenant_id = uuid.uuid4()
@@ -440,11 +477,12 @@ async def test_retrieve_hybrid_candidates_reranks_for_answerable_name_query(monk
         limit=4,
     )
 
-    assert bundle.fused_hits[0].chunk_id == "chunk-name"
+    assert bundle.fused_hits[0].chunk_id == "chunk-experience"
+    assert "chunk-name" in {hit.chunk_id for hit in bundle.fused_hits}
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_recovers_header_context_from_relevant_document(
+async def test_retrieve_hybrid_candidates_keeps_context_below_direct_search_hits(
     monkeypatch,
 ) -> None:
     """Header chunks from a relevant document should be recoverable even when initial hits miss them."""
@@ -529,11 +567,12 @@ async def test_retrieve_hybrid_candidates_recovers_header_context_from_relevant_
         limit=4,
     )
 
-    assert bundle.fused_hits[0].chunk_id == "chunk-header"
+    assert bundle.fused_hits[0].chunk_id == "chunk-experience"
+    assert "chunk-header" in {hit.chunk_id for hit in bundle.fused_hits}
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_supports_dataset_summary_queries(monkeypatch) -> None:
+async def test_retrieve_hybrid_candidates_does_not_inject_namespace_sources_for_summary_wording(monkeypatch) -> None:
     """Dataset-summary questions should be able to use leading namespace chunks even without lexical hits."""
 
     tenant_id = uuid.uuid4()
@@ -586,7 +625,7 @@ async def test_retrieve_hybrid_candidates_supports_dataset_summary_queries(monke
         limit=4,
     )
 
-    assert [hit.chunk_id for hit in bundle.fused_hits[:2]] == ["chunk-header", "chunk-skills"]
+    assert bundle.fused_hits == []
 
 
 @pytest.mark.asyncio()

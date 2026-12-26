@@ -32,7 +32,7 @@ def test_capabilities_endpoint_returns_mode_and_feature_availability() -> None:
     capabilities_module.get_settings = lambda: type(
         "SettingsStub",
         (),
-        {"enterprise_enabled": True, "critical_enabled": True},
+        {"enterprise_enabled": True, "critical_enabled": True, "generator_backend": "local_grounded_v1"},
     )()
 
     try:
@@ -47,6 +47,10 @@ def test_capabilities_endpoint_returns_mode_and_feature_availability() -> None:
     assert payload["max_execution_tier"] == "critical"
     assert payload["default_mode"] == "auto"
     assert payload["manual_mode_override_allowed"] is True
+
+    assert payload["answer_backend"]["kind"] == "extractive"
+    assert payload["answer_backend"]["model"] is None
+    assert "no language model" in payload["answer_backend"]["label"]
 
     modes = {item["mode"]: item for item in payload["modes"]}
     assert modes["auto"]["enabled"] is True

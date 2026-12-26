@@ -1,0 +1,8 @@
+SEABROOK RETROFIT — PROJECT CHARTER, REVISION 2
+Approved: 2024-04-12
+
+The Seabrook retrofit project lead is Elena Varga. The project lead coordinates technical decisions and signs the weekly delivery summary. Procurement owns purchase orders; the project lead cannot approve a supplier's invoice without the purchasing team's review. The charter identifies the lead by name but does not state that person's employer or contact address. Those details belong to the personnel register and approved supplier records.
+
+The retrofit replaces the existing control cabinet while retaining the plant's certified shutdown circuit. The planning coordinator, Tomas Reed, maintains the schedule but is not the project lead. Work outside the agreed scope requires a signed change notice. The original launch target was 30 April 2024. Later approved change notices take precedence over this original target.
+
+Budget approval is held outside this document pack; no approved budget amount is recorded here.

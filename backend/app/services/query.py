@@ -4,8 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import hashlib
-import os
-import re
 import time
 import uuid
 from collections.abc import Awaitable, Callable
@@ -31,7 +29,14 @@ from app.core.query_analysis import (
     QueryPlan,
 )
 from app.core.telemetry import bind_execution_context, get_logger
-from app.models import ExecutionTier, FreshnessProfile, MessageRole, Namespace, QueryTrace, UserFacingMode
+from app.models import (
+    ExecutionTier,
+    FreshnessProfile,
+    MessageRole,
+    Namespace,
+    QueryTrace,
+    UserFacingMode,
+)
 from app.schemas.query import GroundedAnswerResponse, QueryRequest
 from app.services.messages import MessageServiceError, list_conversation_messages
 from app.services.evidence import package_evidence
@@ -49,7 +54,11 @@ from app.services.response_shaping import (
     shape_degraded_response,
     shape_grounded_response,
 )
-from app.services.retrieval import RetrievalBundle, RetrievalError, retrieve_hybrid_candidates
+from app.services.retrieval import (
+    RetrievalBundle,
+    RetrievalError,
+    retrieve_hybrid_candidates,
+)
 from app.core.flags import (
     is_freshness_conflict_resolution_enabled,
     is_multi_attempt_crag_enabled,
@@ -71,34 +80,6 @@ class QueryServiceError(RuntimeError):
         self.status_code = status_code
 
 
-_SMALLTALK_QUERIES = {
-    "hi",
-    "hello",
-    "hey",
-    "hiya",
-    "yo",
-    "good day",
-    "good morning",
-    "good afternoon",
-    "good evening",
-    "how are you",
-    "how are u",
-    "how r u",
-    "how are you doing",
-    "can you help me",
-    "help me",
-    "who are you",
-    "what can you do",
-    "nice to meet you",
-    "ok",
-    "okay",
-    "thanks",
-    "thank you",
-    "thank you so much",
-}
-
-_GREETING_PREFIXES = ("hi", "hello", "hey", "hiya", "yo")
-
 _TIER_RANK: dict[ExecutionTier, int] = {
     ExecutionTier.STANDARD: 1,
     ExecutionTier.ENTERPRISE: 2,
@@ -106,32 +87,22 @@ _TIER_RANK: dict[ExecutionTier, int] = {
 }
 
 
-def _degraded_reason_for_generation_exception(exc: Exception) -> tuple[str, str]:
-    """Map generator/shaping failures to clearer Standard degraded outcomes."""
+def _missing_information_message(query_text: str) -> str:
+    return "The retrieved passages do not establish an answer. This does not show that the information is absent from the full source."
 
-    message = str(exc).lower()
-    if "meaningful query terms" in message:
-        return (
-            "QUERY_REQUIRES_CLARIFICATION",
-            "Please ask a more specific grounded question so I can search the attached evidence.",
-        )
-    if "query-aligned support" in message:
-        return (
-            "INSUFFICIENT_QUERY_ALIGNMENT",
-            "I found related material, but not enough evidence that directly answers this question.",
-        )
-    if "configured generation provider" in message:
-        return (
-            "GENERATION_PROVIDER_FAILED",
-            "I do not have an answer for this request because the configured model could not produce a grounded response.",
-        )
+
+def _degraded_reason_for_generation_exception(
+    exc: Exception, *, query_text: str = ""
+) -> tuple[str, str]:
     return (
-        "INSUFFICIENT_SUPPORT",
-        "I found some related material, but not enough grounded evidence to answer confidently.",
+        "GENERATION_PROVIDER_FAILED",
+        "The model request or source validation failed. This is a processing problem; it does not mean the requested information is missing from the source.",
     )
 
 
-def _evidence_debug_summary(*, selected_evidence_ids: list[str], evidence_package) -> dict[str, object]:
+def _evidence_debug_summary(
+    *, selected_evidence_ids: list[str], evidence_package
+) -> dict[str, object]:
     """Build a compact evidence summary for persisted trace inspection."""
 
     return {
@@ -139,11 +110,7 @@ def _evidence_debug_summary(*, selected_evidence_ids: list[str], evidence_packag
         "item_count": len(evidence_package.items),
         "document_count": len({item.document_id for item in evidence_package.items}),
         "section_slugs": sorted(
-            {
-                item.section_slug
-                for item in evidence_package.items
-                if item.section_slug
-            }
+            {item.section_slug for item in evidence_package.items if item.section_slug}
         )[:5],
     }
 
@@ -206,11 +173,14 @@ def _build_verifier_trace_result(
     """Build persisted verification metadata for current and future Critical flows."""
 
     degraded_reasons = list(response.degraded_reasons)
-    verification_outcome = "accepted" if response.verification_status == "passed" else "degraded"
+    verification_outcome = (
+        "accepted" if response.verification_status == "passed" else "degraded"
+    )
 
     return {
         "status": response.verification_status,
-        "verification_applied": routing_decision.requested_tier is ExecutionTier.CRITICAL,
+        "verification_applied": routing_decision.requested_tier
+        is ExecutionTier.CRITICAL,
         "verification_outcome": verification_outcome,
         "verification_reason": degraded_reasons[0] if degraded_reasons else None,
         "run_status": run_status,
@@ -227,70 +197,32 @@ def _build_verifier_trace_result(
             if isinstance(evidence_debug, dict)
             else None
         ),
-        "query_plan": query_plan_metadata(query_plan) if query_plan is not None else None,
+        "query_plan": query_plan_metadata(query_plan)
+        if query_plan is not None
+        else None,
         "execution_routing": (
             routing_decision.trace_metadata(enterprise_enabled=enterprise_enabled)
             if enterprise_trace_metadata_enabled
             else None
         ),
-        "retrieval_debug": retrieval_bundle.debug if enterprise_trace_metadata_enabled else None,
+        "retrieval_debug": retrieval_bundle.debug
+        if enterprise_trace_metadata_enabled
+        else None,
         "evidence_debug": evidence_debug if enterprise_trace_metadata_enabled else None,
     }
 
 
-def _supports_execution_tier(*, available_tier: ExecutionTier, required_tier: ExecutionTier) -> bool:
+def _supports_execution_tier(
+    *, available_tier: ExecutionTier, required_tier: ExecutionTier
+) -> bool:
     """Return whether the resolved execution tier satisfies one namespace requirement."""
 
     return _TIER_RANK[available_tier] >= _TIER_RANK[required_tier]
 
 
-def _is_smalltalk_query(query_text: str) -> bool:
-    """Detect greetings and conversational filler that should clarify scope."""
-
-    normalized = re.sub(r"[^a-z0-9\s]+", " ", query_text.strip().casefold())
-    normalized = re.sub(r"\s+", " ", normalized).strip()
-    if not normalized:
-        return False
-    if re.fullmatch(r"(?:h+i+|h+e+y+|hello+|hiya+|yo+)", normalized):
-        return True
-    if normalized in _SMALLTALK_QUERIES:
-        return True
-
-    for prefix in _GREETING_PREFIXES:
-        if normalized.startswith(f"{prefix} "):
-            remainder = normalized[len(prefix) :].strip()
-            if (
-                remainder in _SMALLTALK_QUERIES
-                or remainder in {"there", "there there"}
-                or remainder.startswith("how are you")
-                or remainder.startswith("can you help me")
-                or remainder.startswith("help me")
-                or remainder.startswith("what can you do")
-                or remainder.startswith("who are you")
-                or remainder.startswith("nice to meet you")
-            ):
-                return True
-
-    tokens = normalized.split()
-    return len(tokens) <= 4 and all(
-        token in {"hi", "hello", "hey", "hiya", "yo", "thanks", "thank", "okay", "ok"}
-        for token in tokens
-    )
-
-
-def _smalltalk_response() -> GroundedAnswerResponse:
-    """Return a friendly scoped reply for greetings and conversational filler."""
-
-    return shape_degraded_response(
-        reason="QUERY_REQUIRES_CLARIFICATION",
-        answer_text=(
-            "Hi. I am ready to help with the attached dataset. "
-            "Ask me a question about the uploaded documents and I will answer with citations when grounded evidence is available."
-        ),
-    )
-
-
-def _requested_tier_from_mode(selected_mode: UserFacingMode | None) -> ExecutionTier | None:
+def _requested_tier_from_mode(
+    selected_mode: UserFacingMode | None,
+) -> ExecutionTier | None:
     """Map user-facing modes into their backing execution tiers."""
 
     if selected_mode is UserFacingMode.THINKING:
@@ -298,32 +230,6 @@ def _requested_tier_from_mode(selected_mode: UserFacingMode | None) -> Execution
     if selected_mode is UserFacingMode.VERIFIED:
         return ExecutionTier.CRITICAL
     return None
-
-
-def _enterprise_route_reasons(query_plan: QueryPlan) -> tuple[str, ...]:
-    """Return explainable triggers for minimal hard-query Enterprise routing."""
-
-    profile = query_plan.profile
-    reasons: list[str] = []
-
-    if profile.query_kind == "comparison":
-        reasons.append("comparison_query")
-    if profile.query_kind == "action":
-        reasons.append("action_query")
-    if len(profile.attribute_terms) > 1 and profile.query_kind in {"comparison", "list", "lookup"}:
-        reasons.append("multi_attribute_query")
-    if profile.document_reference_rank is not None:
-        reasons.append("document_reference_query")
-    if query_plan.used_conversation_context and profile.query_kind in {"comparison", "entity", "open", "summary"}:
-        reasons.append("follow_up_context_query")
-    if len(query_plan.retrieval_queries) >= 3 and profile.query_kind in {"comparison", "action", "entity"}:
-        reasons.append("multi_intent_retrieval")
-
-    deduped_reasons: list[str] = []
-    for reason in reasons:
-        if reason not in deduped_reasons:
-            deduped_reasons.append(reason)
-    return tuple(deduped_reasons)
 
 
 def _resolve_execution_routing(
@@ -350,20 +256,11 @@ def _resolve_execution_routing(
     ):
         requested_tier = ExecutionTier.CRITICAL
         request_source = "auto_router"
-    elif (
-        query_plan is not None
-        and selected_mode in {None, UserFacingMode.AUTO}
-        and settings.enterprise_enabled
-        and settings.enterprise_auto_routing_enabled
-        and _enterprise_route_reasons(query_plan)
-    ):
-        requested_tier = ExecutionTier.ENTERPRISE
-        request_source = "auto_router"
     else:
         requested_tier = ExecutionTier.STANDARD
         request_source = "default"
 
-    route_triggers = _enterprise_route_reasons(query_plan) if query_plan is not None else ()
+    route_triggers: tuple[str, ...] = ()
     router_recommendation = requested_tier
 
     if requested_tier is ExecutionTier.ENTERPRISE:
@@ -505,7 +402,9 @@ async def _persist_query_trace(
         query_redacted=query_request.query,
         query_ciphertext=hashlib.sha256(query_request.query.encode("utf-8")).digest(),
         retrieved_chunk_ids=[hit.chunk_id for hit in retrieval_bundle.fused_hits],
-        selected_evidence_ids=[citation.chunk_id for citation in response.citations],
+        selected_evidence_ids=list(evidence_debug.get("selected_evidence_ids", []))
+        if evidence_debug
+        else [citation.chunk_id for citation in response.citations],
         generator_provider=generator_provider,
         verifier_result=_build_verifier_trace_result(
             response=response,
@@ -523,7 +422,8 @@ async def _persist_query_trace(
         degraded_reasons=list(response.degraded_reasons),
         stage_latencies_ms=stage_latencies_ms,
         total_latency_ms=total_latency_ms,
-        token_usage=token_usage or {
+        token_usage=token_usage
+        or {
             "prompt_tokens": 0,
             "completion_tokens": 0,
             "total_tokens": 0,
@@ -573,18 +473,18 @@ async def _resolve_conversation_context(
     if not history:
         return None
     recent_user_queries = [
-        message.content
-        for message in history
-        if message.role is MessageRole.USER
+        message.content for message in history if message.role is MessageRole.USER
     ][-4:]
     recent_assistant_messages = [
-        message.content
-        for message in history
-        if message.role is MessageRole.ASSISTANT
+        message.content for message in history if message.role is MessageRole.ASSISTANT
     ][-2:]
     return build_conversation_context(
         recent_user_queries=recent_user_queries,
         recent_assistant_messages=recent_assistant_messages,
+        messages=[
+            {"role": message.role.value, "content": message.content}
+            for message in history[-8:]
+        ],
     )
 
 
@@ -592,12 +492,14 @@ def _apply_critical_verification(
     *,
     response: GroundedAnswerResponse,
     evidence_package,
+    query_text: str | None = None,
 ) -> tuple[GroundedAnswerResponse, dict[str, object]]:
     """Apply the first strict verification pass for Critical responses."""
 
     verifier_result = verify_critical_response(
         response=response,
         evidence_package=evidence_package,
+        query_text=query_text,
     )
 
     metadata = {
@@ -637,17 +539,20 @@ def _apply_critical_verification(
             "degraded_reasons": degraded_reasons,
             "support_summary": (
                 "insufficient"
-                if verifier_result.decision == "refuse" or verifier_result.contradiction_detected
+                if verifier_result.decision == "refuse"
+                or verifier_result.contradiction_detected
                 else "partial"
             ),
             "confidence_label": (
                 "low"
-                if verifier_result.decision == "refuse" or verifier_result.contradiction_detected
+                if verifier_result.decision == "refuse"
+                or verifier_result.contradiction_detected
                 else response.confidence_label
             ),
             "confidence_score": (
                 0.0
-                if verifier_result.decision == "refuse" or verifier_result.contradiction_detected
+                if verifier_result.decision == "refuse"
+                or verifier_result.contradiction_detected
                 else min(response.confidence_score, 0.49)
             ),
         }
@@ -655,7 +560,9 @@ def _apply_critical_verification(
     return degraded_response, metadata
 
 
-def _normalize_critical_response(*, response: GroundedAnswerResponse) -> GroundedAnswerResponse:
+def _normalize_critical_response(
+    *, response: GroundedAnswerResponse
+) -> GroundedAnswerResponse:
     """Enforce one consistent shape for final Critical responses."""
 
     if response.verification_status == "passed":
@@ -673,7 +580,9 @@ def _normalize_critical_response(*, response: GroundedAnswerResponse) -> Grounde
     return response.model_copy(
         update={
             "support_summary": (
-                "insufficient" if response.confidence_score <= 0.0 else response.support_summary
+                "insufficient"
+                if response.confidence_score <= 0.0
+                else response.support_summary
             ),
             "confidence_label": "low",
             "confidence_score": min(response.confidence_score, 0.49),
@@ -699,7 +608,9 @@ def _chunk_authority(chunk_role: str, score: float) -> tuple[int, float]:
 
 def _critical_conflict_policy(*, namespace: Namespace) -> dict[str, object]:
     """Return the namespace-aware conflict handling policy for Critical."""
-    freshness_profile = getattr(namespace, "freshness_profile", FreshnessProfile.BALANCED)
+    freshness_profile = getattr(
+        namespace, "freshness_profile", FreshnessProfile.BALANCED
+    )
     resolution_mode = (
         "prefer_fresher_evidence_when_available"
         if freshness_profile is FreshnessProfile.AGGRESSIVE
@@ -741,7 +652,9 @@ def _apply_critical_conflict_disclosure(
                 conflicting_chunk_ids.append(chunk_id)
 
     conflicting_items = [
-        item for item in evidence_package.items if item.chunk_id in conflicting_chunk_ids
+        item
+        for item in evidence_package.items
+        if item.chunk_id in conflicting_chunk_ids
     ]
     conflicting_citation_ids = [item.citation_id for item in conflicting_items]
 
@@ -783,7 +696,9 @@ def _apply_critical_conflict_disclosure(
 
     # Default: surface the conflict explicitly.
     citation_summary = (
-        ", ".join(conflicting_citation_ids) if conflicting_citation_ids else "the selected evidence"
+        ", ".join(conflicting_citation_ids)
+        if conflicting_citation_ids
+        else "the selected evidence"
     )
     disclosed_response = response.model_copy(
         update={
@@ -807,7 +722,9 @@ def _critical_policy_metadata(*, namespace: Namespace) -> dict[str, object]:
     """Build Critical policy metadata for external and internal recovery paths."""
 
     external_fallback = resolve_external_fallback_policy(namespace=namespace)
-    internal_model_retrieval = resolve_internal_model_retrieval_policy(namespace=namespace)
+    internal_model_retrieval = resolve_internal_model_retrieval_policy(
+        namespace=namespace
+    )
     return {
         "external_fallback": {
             "allowed": external_fallback.allowed,
@@ -834,11 +751,7 @@ def _evidence_quality_score(verifier_metadata: dict[str, object]) -> float:
     claims = verifier_metadata.get("claims", [])
     if not claims or not isinstance(claims, list):
         return 0.0
-    scores = [
-        float(c.get("support_score", 0.0))
-        for c in claims
-        if isinstance(c, dict)
-    ]
+    scores = [float(c.get("support_score", 0.0)) for c in claims if isinstance(c, dict)]
     return sum(scores) / len(scores) if scores else 0.0
 
 
@@ -852,7 +765,10 @@ async def _run_one_corrective_attempt(
     retry_query_text: str,
     attempt_number: int,
     agent_instructions: str = "",
-) -> tuple[RetrievalBundle, object, GroundedAnswerResponse, str, dict[str, object]] | None:
+) -> (
+    tuple[RetrievalBundle, object, GroundedAnswerResponse, str, dict[str, object]]
+    | None
+):
     """Run one corrective retrieval + re-verification pass."""
     retry_plan = replace(
         query_plan,
@@ -868,7 +784,9 @@ async def _run_one_corrective_attempt(
         query_text=query_request.query,
         query_plan=retry_plan,
         execution_tier=ExecutionTier.CRITICAL,
-        freshness_profile=getattr(namespace, "freshness_profile", FreshnessProfile.BALANCED),
+        freshness_profile=getattr(
+            namespace, "freshness_profile", FreshnessProfile.BALANCED
+        ),
     )
     evidence_package = package_evidence(
         retrieval_bundle,
@@ -882,16 +800,24 @@ async def _run_one_corrective_attempt(
         query_text=query_request.query,
         evidence_package=evidence_package,
         agent_instructions=agent_instructions,
+        conversation_messages=query_plan.conversation_messages,
     )
     response = shape_grounded_response(draft=draft, evidence_package=evidence_package)
-    response = response.model_copy(update={"verification_status": "passed", "degraded_reasons": []})
+    response = response.model_copy(
+        update={"verification_status": "passed", "degraded_reasons": []}
+    )
     response, verifier_metadata = _apply_critical_verification(
         response=response,
         evidence_package=evidence_package,
+        query_text=query_request.query,
     )
     if verifier_metadata.get("decision") == "accept":
         response = response.model_copy(
-            update={"verification_status": "passed", "degraded_reasons": [], "support_summary": "grounded"}
+            update={
+                "verification_status": "passed",
+                "degraded_reasons": [],
+                "support_summary": "grounded",
+            }
         )
     verifier_metadata = {
         **verifier_metadata,
@@ -905,7 +831,13 @@ async def _run_one_corrective_attempt(
             "resulting_reason": verifier_metadata.get("reason"),
         },
     }
-    return retrieval_bundle, evidence_package, response, draft.generator_provider, verifier_metadata
+    return (
+        retrieval_bundle,
+        evidence_package,
+        response,
+        draft.generator_provider,
+        verifier_metadata,
+    )
 
 
 async def _run_critical_corrective_loop(
@@ -918,7 +850,10 @@ async def _run_critical_corrective_loop(
     retry_query_text: str,
     first_pass_verifier_metadata: dict[str, object],
     agent_instructions: str = "",
-) -> tuple[RetrievalBundle, object, GroundedAnswerResponse, str, dict[str, object]] | None:
+) -> (
+    tuple[RetrievalBundle, object, GroundedAnswerResponse, str, dict[str, object]]
+    | None
+):
     """Run up to max_crag_attempts() corrective retrieval passes with a quality gate.
 
     A corrective pass is only accepted when:
@@ -949,14 +884,22 @@ async def _run_critical_corrective_loop(
             agent_instructions=agent_instructions,
         )
         if result is None:
-            all_attempts.append({
-                "attempt_number": attempt_number,
-                "retry_query_text": current_retry_text,
-                "outcome": "no_evidence_returned",
-            })
+            all_attempts.append(
+                {
+                    "attempt_number": attempt_number,
+                    "retry_query_text": current_retry_text,
+                    "outcome": "no_evidence_returned",
+                }
+            )
             break
 
-        retrieval_bundle, evidence_package, response, generator_provider, verifier_metadata = result
+        (
+            retrieval_bundle,
+            evidence_package,
+            response,
+            generator_provider,
+            verifier_metadata,
+        ) = result
         attempt_quality = _evidence_quality_score(verifier_metadata)
         decision = verifier_metadata.get("decision")
 
@@ -981,7 +924,13 @@ async def _run_critical_corrective_loop(
                 "corrective_attempts": all_attempts,
                 "corrective_attempt": verifier_metadata.get("corrective_attempt"),
             }
-            return retrieval_bundle, evidence_package, response, generator_provider, final_metadata
+            return (
+                retrieval_bundle,
+                evidence_package,
+                response,
+                generator_provider,
+                final_metadata,
+            )
 
         # Prepare next attempt: focus on remaining missing terms from this attempt.
         next_retry_text = verifier_metadata.get("retry_query_text")
@@ -1005,7 +954,10 @@ async def _run_critical_corrective_retry(
     retry_query_text: str,
     first_pass_verifier_metadata: dict[str, object] | None = None,
     agent_instructions: str = "",
-) -> tuple[RetrievalBundle, object, GroundedAnswerResponse, str, dict[str, object]] | None:
+) -> (
+    tuple[RetrievalBundle, object, GroundedAnswerResponse, str, dict[str, object]]
+    | None
+):
     """Delegate to the multi-attempt corrective loop."""
     return await _run_critical_corrective_loop(
         session=session,
@@ -1064,6 +1016,7 @@ async def _apply_critical_recovery_paths(
             updated_response, updated_metadata = _apply_critical_verification(
                 response=updated_response,
                 evidence_package=updated_evidence_package,
+                query_text=query_text,
             )
             critical_verifier_metadata = {
                 **updated_metadata,
@@ -1090,14 +1043,22 @@ async def _apply_critical_recovery_paths(
             "reason": external_result.reason,
             "sources_consulted": list(external_result.sources_consulted),
         }
-        if external_result.response is not None and updated_response.verification_status == "degraded":
+        if (
+            external_result.response is not None
+            and updated_response.verification_status == "degraded"
+        ):
             updated_response = external_result.response
 
         updated_metadata = {
             **critical_verifier_metadata,
             "recovery_paths": recovery_metadata,
         }
-    return updated_response, updated_evidence_package, updated_metadata, recovery_metadata
+    return (
+        updated_response,
+        updated_evidence_package,
+        updated_metadata,
+        recovery_metadata,
+    )
 
 
 async def _update_query_trace_timings(
@@ -1140,7 +1101,9 @@ def _async_queued_response() -> GroundedAnswerResponse:
     )
 
 
-def _copy_trace_result(*, target: QueryTrace, source: QueryTrace, run_status: str) -> None:
+def _copy_trace_result(
+    *, target: QueryTrace, source: QueryTrace, run_status: str
+) -> None:
     """Copy one completed trace result into an existing async run record."""
 
     target.namespace_id = source.namespace_id
@@ -1243,7 +1206,9 @@ async def process_async_verified_query(
                 "verification_reason": "ASYNC_EXECUTION_FAILED",
                 "error_detail": exc.detail,
             }
-            trace.final_answer_redacted = "Verified request failed before a final answer was produced."
+            trace.final_answer_redacted = (
+                "Verified request failed before a final answer was produced."
+            )
             trace.generator_provider = "async-verified-run-v1"
             trace.overall_confidence = 0.0
             trace.degraded_reasons = ["ASYNC_EXECUTION_FAILED"]
@@ -1268,7 +1233,9 @@ async def process_async_verified_query(
         queued_trace = await session.get(QueryTrace, trace_id)
         if completed_trace is None or queued_trace is None:
             return
-        _copy_trace_result(target=queued_trace, source=completed_trace, run_status="completed")
+        _copy_trace_result(
+            target=queued_trace, source=completed_trace, run_status="completed"
+        )
         await session.delete(completed_trace)
         await session.commit()
 
@@ -1302,51 +1269,84 @@ async def execute_standard_query(
     started_at = time.perf_counter()
     query_plan: QueryPlan | None = None
 
-    await _emit(on_progress, {"type": "step_started", "step": "init", "label": "Workflow Steps"})
+    await _emit(
+        on_progress, {"type": "step_started", "step": "init", "label": "Workflow Steps"}
+    )
 
     conv_ms: int = 0
     check_ms: int = 0
 
-    if _is_smalltalk_query(query_request.query):
-        routing_decision = _resolve_execution_routing(
-            query_request=query_request,
-            selected_mode=selected_mode,
-            namespace_min_execution_tier=namespace.min_execution_tier,
-        )
-        await _emit(on_progress, {"type": "step_completed", "step": "init", "label": "Workflow Steps", "duration_ms": int((time.perf_counter() - started_at) * 1000)})
-    else:
-        conv_started = time.perf_counter()
-        await _emit(on_progress, {"type": "step_started", "step": "conversation_history", "label": "Create Message History"})
-        conv_ctx = await _resolve_conversation_context(
-            session=session,
-            tenant_id=tenant_context.tenant_id,
-            conversation_id=conversation_id,
-            current_query=query_request.query,
-        )
-        conv_ms = int((time.perf_counter() - conv_started) * 1000)
-        message_count = len(conv_ctx.recent_user_queries) if conv_ctx else 0
-        await _emit(on_progress, {"type": "step_completed", "step": "conversation_history", "label": "Create Message History", "duration_ms": conv_ms, "message_count": message_count})
+    conv_started = time.perf_counter()
+    await _emit(
+        on_progress,
+        {
+            "type": "step_started",
+            "step": "conversation_history",
+            "label": "Create Message History",
+        },
+    )
+    conv_ctx = await _resolve_conversation_context(
+        session=session,
+        tenant_id=tenant_context.tenant_id,
+        conversation_id=conversation_id,
+        current_query=query_request.query,
+    )
+    conv_ms = int((time.perf_counter() - conv_started) * 1000)
+    message_count = len(conv_ctx.recent_user_queries) if conv_ctx else 0
+    await _emit(
+        on_progress,
+        {
+            "type": "step_completed",
+            "step": "conversation_history",
+            "label": "Create Message History",
+            "duration_ms": conv_ms,
+            "message_count": message_count,
+        },
+    )
 
-        check_started = time.perf_counter()
-        await _emit(on_progress, {"type": "step_started", "step": "check_retrieval", "label": "Check Retrieval Need"})
-        query_plan = build_query_plan(
-            query_request.query,
-            conversation_context=conv_ctx,
-        )
-        routing_decision = _resolve_execution_routing(
-            query_request=query_request,
-            selected_mode=selected_mode,
-            namespace_min_execution_tier=namespace.min_execution_tier,
-            query_plan=query_plan,
-        )
-        query_plan = refine_query_plan_for_execution_tier(
-            query_plan,
-            execution_tier=routing_decision.effective_tier,
-        )
-        _log_query_identification(query_plan=query_plan)
-        check_ms = int((time.perf_counter() - check_started) * 1000)
-        await _emit(on_progress, {"type": "step_completed", "step": "check_retrieval", "label": "Check Retrieval Need", "duration_ms": check_ms})
-        await _emit(on_progress, {"type": "step_completed", "step": "init", "label": "Workflow Steps", "duration_ms": int((time.perf_counter() - started_at) * 1000)})
+    check_started = time.perf_counter()
+    await _emit(
+        on_progress,
+        {
+            "type": "step_started",
+            "step": "check_retrieval",
+            "label": "Check Retrieval Need",
+        },
+    )
+    query_plan = build_query_plan(
+        query_request.query,
+        conversation_context=conv_ctx,
+    )
+    routing_decision = _resolve_execution_routing(
+        query_request=query_request,
+        selected_mode=selected_mode,
+        namespace_min_execution_tier=namespace.min_execution_tier,
+        query_plan=query_plan,
+    )
+    query_plan = refine_query_plan_for_execution_tier(
+        query_plan,
+        execution_tier=routing_decision.effective_tier,
+    )
+    _log_query_identification(query_plan=query_plan)
+    check_ms = int((time.perf_counter() - check_started) * 1000)
+    await _emit(
+        on_progress,
+        {
+            "type": "step_completed",
+            "step": "check_retrieval",
+            "label": "Check Retrieval Need",
+            "duration_ms": check_ms,
+        },
+    )
+    await _emit(
+        on_progress,
+        {
+            "type": "step_completed",
+            "step": "init",
+            "label": "Workflow Steps",
+            "duration_ms": int((time.perf_counter() - started_at) * 1000),
+        },
+    )
 
     if not _supports_execution_tier(
         available_tier=routing_decision.effective_tier,
@@ -1365,50 +1365,10 @@ async def execute_standard_query(
         selected_mode=selected_mode.value if selected_mode is not None else None,
     )
 
-    if query_plan is None:
-        retrieval_bundle = RetrievalBundle(sparse_hits=[], dense_hits=[], fused_hits=[])
-        await _emit(on_progress, {"type": "step_started", "step": "generate", "label": "Generate"})
-        response = _smalltalk_response()
-        await _emit(on_progress, {"type": "step_completed", "step": "generate", "label": "Generate", "duration_ms": 0})
-        stage_latencies_ms = {
-            "retrieval_ms": 0,
-            "evidence_packaging_ms": 0,
-            "answering_ms": 0,
-        }
-        trace_started = time.perf_counter()
-        trace = await _persist_query_trace(
-            session=session,
-            tenant_context=tenant_context,
-            query_request=query_request,
-            response=response,
-            retrieval_bundle=retrieval_bundle,
-            stage_latencies_ms=stage_latencies_ms,
-            total_latency_ms=int((time.perf_counter() - started_at) * 1000),
-            generator_provider="clarification-handler-v1",
-            query_plan=None,
-            evidence_debug=None,
-            routing_decision=routing_decision,
-            agent_id=agent_id,
-            conversation_id=conversation_id,
-            selected_mode=selected_mode,
-        )
-        trace_ms = int((time.perf_counter() - trace_started) * 1000)
-        await _update_query_trace_timings(
-            session=session,
-            trace=trace,
-            stage_latencies_ms={
-                **stage_latencies_ms,
-                "trace_persistence_ms": trace_ms,
-            },
-            total_latency_ms=int((time.perf_counter() - started_at) * 1000),
-        )
-        return QueryExecutionResult(
-            response=response,
-            trace_id=trace.trace_id,
-        )
-
     research_started = time.perf_counter()
-    await _emit(on_progress, {"type": "step_started", "step": "research", "label": "Research"})
+    await _emit(
+        on_progress, {"type": "step_started", "step": "research", "label": "Research"}
+    )
     retrieval_started = time.perf_counter()
     _retrieval_bundle: RetrievalBundle | None = None
     _retrieval_error = False
@@ -1421,7 +1381,9 @@ async def execute_standard_query(
                 query_text=query_request.query,
                 query_plan=query_plan,
                 execution_tier=routing_decision.effective_tier,
-                freshness_profile=getattr(namespace, "freshness_profile", FreshnessProfile.BALANCED),
+                freshness_profile=getattr(
+                    namespace, "freshness_profile", FreshnessProfile.BALANCED
+                ),
             )
             _retrieval_error = False
             break
@@ -1434,14 +1396,20 @@ async def execute_standard_query(
     if _retrieval_error:
         retrieval_ms = int((time.perf_counter() - retrieval_started) * 1000)
         research_ms = int((time.perf_counter() - research_started) * 1000)
-        await _emit(on_progress, {
-            "type": "step_completed",
-            "step": "research",
-            "label": "Research",
-            "duration_ms": research_ms,
-            "evidence_count": 0,
-        })
-        await _emit(on_progress, {"type": "step_started", "step": "generate", "label": "Generate"})
+        await _emit(
+            on_progress,
+            {
+                "type": "step_completed",
+                "step": "research",
+                "label": "Research",
+                "duration_ms": research_ms,
+                "evidence_count": 0,
+            },
+        )
+        await _emit(
+            on_progress,
+            {"type": "step_started", "step": "generate", "label": "Generate"},
+        )
         _empty_bundle = RetrievalBundle(sparse_hits=[], dense_hits=[], fused_hits=[])
         _empty_evidence = package_evidence(
             _empty_bundle,
@@ -1459,7 +1427,15 @@ async def execute_standard_query(
             "evidence_packaging_ms": 0,
             "answering_ms": 0,
         }
-        await _emit(on_progress, {"type": "step_completed", "step": "generate", "label": "Generate", "duration_ms": 0})
+        await _emit(
+            on_progress,
+            {
+                "type": "step_completed",
+                "step": "generate",
+                "label": "Generate",
+                "duration_ms": 0,
+            },
+        )
         _dbg = _evidence_debug_summary(
             selected_evidence_ids=_empty_evidence.selected_evidence_ids,
             evidence_package=_empty_evidence,
@@ -1506,104 +1482,117 @@ async def execute_standard_query(
     )
     evidence_ms = int((time.perf_counter() - evidence_started) * 1000)
     research_ms = int((time.perf_counter() - research_started) * 1000)
-    await _emit(on_progress, {
-        "type": "step_completed",
-        "step": "research",
-        "label": "Research",
-        "duration_ms": research_ms,
-        "evidence_count": len(evidence_package.items),
-    })
+    await _emit(
+        on_progress,
+        {
+            "type": "step_completed",
+            "step": "research",
+            "label": "Research",
+            "duration_ms": research_ms,
+            "evidence_count": len(evidence_package.items),
+        },
+    )
 
     answering_started = time.perf_counter()
-    await _emit(on_progress, {"type": "step_started", "step": "generate", "label": "Generate"})
+    await _emit(
+        on_progress, {"type": "step_started", "step": "generate", "label": "Generate"}
+    )
     draft_token_usage: dict[str, int] | None = None
-    if not evidence_package.items:
-        response = shape_degraded_response(
-            reason="NO_GROUNDED_EVIDENCE",
-            answer_text="I could not find grounded evidence for this query.",
+    try:
+        draft = await generate_answer_from_evidence(
+            query_text=query_request.query,
+            evidence_package=evidence_package,
+            agent_instructions=agent_instructions,
+            conversation_messages=query_plan.conversation_messages,
         )
-        generator_provider = "degraded-handler-v1"
-        critical_verifier_metadata = None
-    else:
-        try:
-            draft = await generate_answer_from_evidence(
+        draft_token_usage = draft.token_usage
+        response = shape_grounded_response(
+            draft=draft,
+            evidence_package=evidence_package,
+        )
+        generator_provider = draft.generator_provider
+        if routing_decision.effective_tier is ExecutionTier.CRITICAL:
+            response, critical_verifier_metadata = _apply_critical_verification(
+                response=response,
+                evidence_package=evidence_package,
                 query_text=query_request.query,
-                evidence_package=evidence_package,
-                agent_instructions=agent_instructions,
             )
-            draft_token_usage = draft.token_usage
-            response = shape_grounded_response(
-                draft=draft,
-                evidence_package=evidence_package,
+            retry_query_text = critical_verifier_metadata.get("retry_query_text")
+            should_retry = (
+                critical_verifier_metadata.get("decision") in {"refuse", "degrade"}
+                and critical_verifier_metadata.get("reason")
+                in {"UNSUPPORTED_CLAIMS", "PARTIAL_SUPPORT", "CONTRADICTORY_EVIDENCE"}
+                and isinstance(retry_query_text, str)
+                and retry_query_text.strip()
             )
-            generator_provider = draft.generator_provider
-            if routing_decision.effective_tier is ExecutionTier.CRITICAL:
-                response, critical_verifier_metadata = _apply_critical_verification(
-                    response=response,
-                    evidence_package=evidence_package,
+            if should_retry:
+                corrective_result = await _run_critical_corrective_retry(
+                    session=session,
+                    tenant_context=tenant_context,
+                    namespace=namespace,
+                    query_request=query_request,
+                    query_plan=query_plan,
+                    retry_query_text=retry_query_text.strip(),
+                    first_pass_verifier_metadata=critical_verifier_metadata,
+                    agent_instructions=agent_instructions,
                 )
-                retry_query_text = critical_verifier_metadata.get("retry_query_text")
-                should_retry = (
-                    critical_verifier_metadata.get("decision") in {"refuse", "degrade"}
-                    and critical_verifier_metadata.get("reason") in {
-                        "UNSUPPORTED_CLAIMS", "PARTIAL_SUPPORT", "CONTRADICTORY_EVIDENCE"
+                if corrective_result is not None:
+                    (
+                        retrieval_bundle,
+                        evidence_package,
+                        response,
+                        generator_provider,
+                        critical_verifier_metadata,
+                    ) = corrective_result
+                else:
+                    critical_verifier_metadata = {
+                        **critical_verifier_metadata,
+                        "bounded_correction_attempted": True,
+                        "corrective_attempts_exhausted": True,
                     }
-                    and isinstance(retry_query_text, str)
-                    and retry_query_text.strip()
-                )
-                if should_retry:
-                    corrective_result = await _run_critical_corrective_retry(
-                        session=session,
-                        tenant_context=tenant_context,
-                        namespace=namespace,
-                        query_request=query_request,
-                        query_plan=query_plan,
-                        retry_query_text=retry_query_text.strip(),
-                        first_pass_verifier_metadata=critical_verifier_metadata,
-                        agent_instructions=agent_instructions,
-                    )
-                    if corrective_result is not None:
-                        (
-                            retrieval_bundle,
-                            evidence_package,
-                            response,
-                            generator_provider,
-                            critical_verifier_metadata,
-                        ) = corrective_result
-                    else:
-                        critical_verifier_metadata = {
-                            **critical_verifier_metadata,
-                            "bounded_correction_attempted": True,
-                            "corrective_attempts_exhausted": True,
-                        }
-                if response.verification_status == "degraded":
-                    response, evidence_package, critical_verifier_metadata, recovery_metadata = await _apply_critical_recovery_paths(
-                        namespace=namespace,
-                        response=response,
-                        evidence_package=evidence_package,
-                        critical_verifier_metadata=critical_verifier_metadata,
-                        retrieval_bundle=retrieval_bundle,
-                        query_text=query_request.query,
-                    )
-                response, critical_verifier_metadata = _apply_critical_conflict_disclosure(
+            if response.verification_status == "degraded":
+                (
+                    response,
+                    evidence_package,
+                    critical_verifier_metadata,
+                    recovery_metadata,
+                ) = await _apply_critical_recovery_paths(
                     namespace=namespace,
                     response=response,
                     evidence_package=evidence_package,
                     critical_verifier_metadata=critical_verifier_metadata,
+                    retrieval_bundle=retrieval_bundle,
+                    query_text=query_request.query,
                 )
-                response = _normalize_critical_response(response=response)
-            else:
-                critical_verifier_metadata = None
-        except (GroundedGenerationError, ResponseShapingError) as exc:
-            degraded_reason, answer_text = _degraded_reason_for_generation_exception(exc)
-            response = shape_degraded_response(
-                reason=degraded_reason,
-                answer_text=answer_text,
+            response, critical_verifier_metadata = _apply_critical_conflict_disclosure(
+                namespace=namespace,
+                response=response,
+                evidence_package=evidence_package,
+                critical_verifier_metadata=critical_verifier_metadata,
             )
-            generator_provider = "degraded-handler-v1"
+            response = _normalize_critical_response(response=response)
+        else:
             critical_verifier_metadata = None
+    except (GroundedGenerationError, ResponseShapingError) as exc:
+        degraded_reason, answer_text = _degraded_reason_for_generation_exception(
+            exc, query_text=query_request.query
+        )
+        response = shape_degraded_response(
+            reason=degraded_reason,
+            answer_text=answer_text,
+        )
+        generator_provider = "degraded-handler-v1"
+        critical_verifier_metadata = None
     answering_ms = int((time.perf_counter() - answering_started) * 1000)
-    await _emit(on_progress, {"type": "step_completed", "step": "generate", "label": "Generate", "duration_ms": answering_ms})
+    await _emit(
+        on_progress,
+        {
+            "type": "step_completed",
+            "step": "generate",
+            "label": "Generate",
+            "duration_ms": answering_ms,
+        },
+    )
 
     stage_latencies_ms = {
         "conversation_history_ms": conv_ms,
@@ -1630,7 +1619,8 @@ async def execute_standard_query(
                     external_recovery = {
                         key: value
                         for key, value in recovery_paths["external_fallback"].items()
-                        if value is not None and not (key == "sources_consulted" and value == [])
+                        if value is not None
+                        and not (key == "sources_consulted" and value == [])
                     }
                     policy_metadata["external_fallback"] = {
                         **policy_metadata["external_fallback"],
@@ -1639,7 +1629,9 @@ async def execute_standard_query(
                 if isinstance(recovery_paths.get("internal_model_retrieval"), dict):
                     internal_recovery = {
                         key: value
-                        for key, value in recovery_paths["internal_model_retrieval"].items()
+                        for key, value in recovery_paths[
+                            "internal_model_retrieval"
+                        ].items()
                         if value is not None
                     }
                     policy_metadata["internal_model_retrieval"] = {

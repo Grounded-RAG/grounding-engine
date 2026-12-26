@@ -6,7 +6,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.v1.router import api_router
-from app.config import Settings, get_settings
+from app.config import get_settings
+from app.core.database import dispose_database
 from app.core.telemetry import configure_logging, get_logger, request_context_middleware
 
 
@@ -24,8 +25,11 @@ async def lifespan(app: FastAPI):
     )
     for warning in app.state.settings.startup_warnings():
         logger.warning("startup_warning", detail=warning)
-    yield
-    logger.info("application_shutdown")
+    try:
+        yield
+    finally:
+        await dispose_database()
+        logger.info("application_shutdown")
 
 
 def create_app() -> FastAPI:

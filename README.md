@@ -137,6 +137,20 @@ Run the API:
 python -m uvicorn app.main:app --reload
 ```
 
+Start the ingestion worker in a second terminal with the same environment:
+
+```bash
+source backend/.venv/bin/activate
+cd backend
+python -m arq app.worker_settings.WorkerSettings
+```
+
+Uploads stay queued until this worker processes them. To run the API, worker,
+and infrastructure together with Docker, use
+`docker compose -f docker-compose.dev.yml up -d --build` after creating `.env`;
+then apply migrations with
+`docker compose -f docker-compose.dev.yml exec backend python -m alembic upgrade head`.
+
 Local endpoints:
 
 - API: `http://localhost:8000`

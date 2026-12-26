@@ -99,6 +99,8 @@ def delete_dense_points_for_document(
         ]
     )
     try:
+        if not client.collection_exists(collection_name=collection_name):
+            return
         client.delete(
             collection_name=collection_name,
             points_selector=qdrant_models.FilterSelector(filter=query_filter),

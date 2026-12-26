@@ -20,3 +20,10 @@ coverage/
 .DS_Store
 .claude/
 nfcorpus/
+
+# Separate frontend checkout and local verification artifacts.
+frontend/
+backend/reports/diagnosis-baseline/
+backend/reports/diagnosis-current/
+experiments/openrouter-reasoning/results/
+experiments/openrouter-reasoning/report.md

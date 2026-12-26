@@ -193,12 +193,16 @@ def _conflicting_retrieval_bundle(
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_persists_trace_for_grounded_answer(monkeypatch) -> None:
+async def test_execute_standard_query_persists_trace_for_grounded_answer(
+    monkeypatch,
+) -> None:
     """Standard query execution should persist a trace for grounded answers."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="How does grounded work?")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="How does grounded work?"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -266,7 +270,9 @@ async def test_execute_standard_query_persists_trace_for_grounded_answer(monkeyp
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_uses_raw_user_question_for_generation(monkeypatch) -> None:
+async def test_execute_standard_query_uses_raw_user_question_for_generation(
+    monkeypatch,
+) -> None:
     """Generation should answer the raw user question even when retrieval needed follow-up resolution."""
 
     tenant_context = _tenant_context()
@@ -285,7 +291,10 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(monk
     message = type(
         "MessageStub",
         (),
-        {"role": MessageRole.USER, "content": "What are the supported programming languages?"},
+        {
+            "role": MessageRole.USER,
+            "content": "What are the supported programming languages?",
+        },
     )()
 
     captured: dict[str, str] = {}
@@ -297,10 +306,12 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(monk
     async def fake_retrieve_hybrid_candidates(**kwargs):
         return _retrieval_bundle(tenant_context.tenant_id, namespace_id)
 
-    def fake_package_evidence(retrieval_bundle, *, query_text=None, limit=None, execution_tier=None):
+    def fake_package_evidence(
+        retrieval_bundle, *, query_text=None, limit=None, execution_tier=None
+    ):
         del retrieval_bundle, limit
         assert query_text is not None
-        assert "language" in query_text.casefold()
+        assert query_text == query_request.query
         assert execution_tier is ExecutionTier.STANDARD
         return EvidencePackage(
             retrieved_chunk_ids=["chunk-1"],
@@ -329,7 +340,9 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(monk
             ],
         )
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del evidence_package
         captured["query_text"] = query_text
         return type(
@@ -338,11 +351,18 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(monk
             {
                 "answer_text": "The listed programming languages are Python, Go, and TypeScript [E001]",
                 "cited_evidence_ids": ["chunk-1"],
-                "citation_snippets": {"chunk-1": "Programming Languages: Python, Go, TypeScript"},
+                "citation_snippets": {
+                    "chunk-1": "Programming Languages: Python, Go, TypeScript"
+                },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 1.0,
                 "source_diversity": 2,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
@@ -385,7 +405,9 @@ async def test_execute_standard_query_persists_agent_chat_context(monkeypatch) -
     namespace_id = uuid.uuid4()
     agent_id = uuid.uuid4()
     conversation_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="How does grounded work?")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="How does grounded work?"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -461,156 +483,6 @@ async def test_execute_standard_query_degrades_when_no_evidence(monkeypatch) -> 
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_requests_clarification_for_vague_query(monkeypatch) -> None:
-    """Very vague chat prompts should degrade as clarification requests, not false answers."""
-
-    tenant_context = _tenant_context()
-    namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="hi")
-    namespace = type(
-        "NamespaceStub",
-        (),
-        {"min_execution_tier": ExecutionTier.STANDARD},
-    )()
-    session = FakeAsyncSession(namespace=namespace)
-
-    async def fail_retrieve_hybrid_candidates(**kwargs):
-        del kwargs
-        raise AssertionError("Small-talk clarification should bypass retrieval.")
-
-    monkeypatch.setattr(
-        "app.services.query.retrieve_hybrid_candidates",
-        fail_retrieve_hybrid_candidates,
-    )
-    monkeypatch.setattr(
-        "app.services.query.get_settings",
-        lambda: _settings(),
-    )
-
-    result = await execute_standard_query(
-        session=session,
-        tenant_context=tenant_context,
-        query_request=query_request,
-    )
-
-    assert result.response.verification_status == "degraded"
-    assert result.response.degraded_reasons == ["QUERY_REQUIRES_CLARIFICATION"]
-    assert "Ask me a question about the uploaded documents" in result.response.answer
-
-
-@pytest.mark.asyncio()
-async def test_execute_standard_query_requests_clarification_for_combined_greeting(monkeypatch) -> None:
-    """Combined greetings like 'hi how are you' should also bypass retrieval."""
-
-    tenant_context = _tenant_context()
-    namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="hi how are you")
-    namespace = type(
-        "NamespaceStub",
-        (),
-        {"min_execution_tier": ExecutionTier.STANDARD},
-    )()
-    session = FakeAsyncSession(namespace=namespace)
-
-    async def fail_retrieve_hybrid_candidates(**kwargs):
-        del kwargs
-        raise AssertionError("Combined greeting clarification should bypass retrieval.")
-
-    monkeypatch.setattr(
-        "app.services.query.retrieve_hybrid_candidates",
-        fail_retrieve_hybrid_candidates,
-    )
-    monkeypatch.setattr(
-        "app.services.query.get_settings",
-        lambda: _settings(),
-    )
-
-    result = await execute_standard_query(
-        session=session,
-        tenant_context=tenant_context,
-        query_request=query_request,
-    )
-
-    assert result.response.verification_status == "degraded"
-    assert result.response.degraded_reasons == ["QUERY_REQUIRES_CLARIFICATION"]
-    assert "attached dataset" in result.response.answer.lower()
-
-
-@pytest.mark.asyncio()
-async def test_execute_standard_query_requests_clarification_for_stretched_greeting(monkeypatch) -> None:
-    """Elongated greetings like 'heyyyyyyyyy' should also bypass retrieval."""
-
-    tenant_context = _tenant_context()
-    namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="heyyyyyyyyy")
-    namespace = type(
-        "NamespaceStub",
-        (),
-        {"min_execution_tier": ExecutionTier.STANDARD},
-    )()
-    session = FakeAsyncSession(namespace=namespace)
-
-    async def fail_retrieve_hybrid_candidates(**kwargs):
-        del kwargs
-        raise AssertionError("Stretched greeting clarification should bypass retrieval.")
-
-    monkeypatch.setattr(
-        "app.services.query.retrieve_hybrid_candidates",
-        fail_retrieve_hybrid_candidates,
-    )
-    monkeypatch.setattr(
-        "app.services.query.get_settings",
-        lambda: _settings(),
-    )
-
-    result = await execute_standard_query(
-        session=session,
-        tenant_context=tenant_context,
-        query_request=query_request,
-    )
-
-    assert result.response.verification_status == "degraded"
-    assert result.response.degraded_reasons == ["QUERY_REQUIRES_CLARIFICATION"]
-
-
-@pytest.mark.asyncio()
-async def test_execute_standard_query_requests_clarification_for_how_are_u(monkeypatch) -> None:
-    """Short chatty variants like 'how are u' should also bypass retrieval."""
-
-    tenant_context = _tenant_context()
-    namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="how are u")
-    namespace = type(
-        "NamespaceStub",
-        (),
-        {"min_execution_tier": ExecutionTier.STANDARD},
-    )()
-    session = FakeAsyncSession(namespace=namespace)
-
-    async def fail_retrieve_hybrid_candidates(**kwargs):
-        del kwargs
-        raise AssertionError("Small-talk clarification should bypass retrieval.")
-
-    monkeypatch.setattr(
-        "app.services.query.retrieve_hybrid_candidates",
-        fail_retrieve_hybrid_candidates,
-    )
-    monkeypatch.setattr(
-        "app.services.query.get_settings",
-        lambda: _settings(),
-    )
-
-    result = await execute_standard_query(
-        session=session,
-        tenant_context=tenant_context,
-        query_request=query_request,
-    )
-
-    assert result.response.verification_status == "degraded"
-    assert result.response.degraded_reasons == ["QUERY_REQUIRES_CLARIFICATION"]
-
-
-@pytest.mark.asyncio()
 async def test_execute_standard_query_rejects_higher_tier_namespace() -> None:
     """Standard query execution should reject namespaces that require a higher tier."""
 
@@ -632,7 +504,9 @@ async def test_execute_standard_query_rejects_higher_tier_namespace() -> None:
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_uses_follow_up_context_for_second_document(monkeypatch) -> None:
+async def test_execute_standard_query_uses_follow_up_context_for_second_document(
+    monkeypatch,
+) -> None:
     """Follow-up summary queries should preserve document-order references in the query plan."""
 
     tenant_context = _tenant_context()
@@ -653,7 +527,11 @@ async def test_execute_standard_query_uses_follow_up_context_for_second_document
 
     from app.models import MessageRole
 
-    message = type("MessageStub", (), {"role": MessageRole.USER, "content": "What is the dataset about?"})()
+    message = type(
+        "MessageStub",
+        (),
+        {"role": MessageRole.USER, "content": "What is the dataset about?"},
+    )()
 
     async def fake_messages(**kwargs):
         del kwargs
@@ -685,12 +563,18 @@ async def test_execute_standard_query_uses_follow_up_context_for_second_document
     )
 
     assert captured_query_plan is not None
-    assert captured_query_plan.profile.document_reference_rank == 2
-    assert captured_query_plan.profile.query_kind == "summary"
+    assert captured_query_plan.profile.document_reference_rank is None
+    assert captured_query_plan.profile.query_kind == "open"
+    assert (
+        captured_query_plan.conversation_messages[-1]["content"]
+        == "What is the dataset about?"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_uses_multi_turn_conversation_context(monkeypatch) -> None:
+async def test_execute_standard_query_uses_multi_turn_conversation_context(
+    monkeypatch,
+) -> None:
     """Multi-turn chat history should inform reference-heavy follow-ups beyond one prior turn."""
 
     tenant_context = _tenant_context()
@@ -712,7 +596,11 @@ async def test_execute_standard_query_uses_multi_turn_conversation_context(monke
     from app.models import MessageRole
 
     messages = [
-        type("MessageStub", (), {"role": MessageRole.USER, "content": "What is her work experience?"})(),
+        type(
+            "MessageStub",
+            (),
+            {"role": MessageRole.USER, "content": "What is her work experience?"},
+        )(),
         type(
             "MessageStub",
             (),
@@ -721,7 +609,11 @@ async def test_execute_standard_query_uses_multi_turn_conversation_context(monke
                 "content": "She has experience as an AI Engineer at iCog Labs and as a Backend | AI Developer Intern at iCog Labs.",
             },
         )(),
-        type("MessageStub", (), {"role": MessageRole.USER, "content": "What did she do at iCog Labs?"})(),
+        type(
+            "MessageStub",
+            (),
+            {"role": MessageRole.USER, "content": "What did she do at iCog Labs?"},
+        )(),
     ]
 
     async def fake_messages(**kwargs):
@@ -755,11 +647,14 @@ async def test_execute_standard_query_uses_multi_turn_conversation_context(monke
 
     assert captured_query_plan is not None
     assert captured_query_plan.used_conversation_context is True
-    assert "icog labs" in captured_query_plan.resolved_query_text.casefold()
+    assert "icog labs" in " ".join(captured_query_plan.retrieval_queries).casefold()
+    assert captured_query_plan.resolved_query_text == query_request.query
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_persists_enterprise_request_without_enabling_it(monkeypatch) -> None:
+async def test_execute_standard_query_persists_enterprise_request_without_enabling_it(
+    monkeypatch,
+) -> None:
     """Enterprise requests should be traceable even when the execution stays on Standard."""
 
     tenant_context = _tenant_context()
@@ -800,16 +695,22 @@ async def test_execute_standard_query_persists_enterprise_request_without_enabli
     assert trace.router_recommendation is ExecutionTier.ENTERPRISE
     assert trace.effective_tier is ExecutionTier.STANDARD
     assert trace.routing_reason == "enterprise_requested_fallback_standard"
-    assert trace.verifier_result["execution_routing"]["request_source"] == "query_request"
+    assert (
+        trace.verifier_result["execution_routing"]["request_source"] == "query_request"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_auto_routes_hard_query_to_enterprise(monkeypatch) -> None:
-    """Auto mode should route explainable hard queries to Enterprise when enabled."""
+async def test_execute_standard_query_does_not_infer_a_tier_from_question_type(
+    monkeypatch,
+) -> None:
+    """The request text does not select a different planning or execution path."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Compare the pilot costs and savings")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Compare the pilot costs and savings"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -818,15 +719,23 @@ async def test_execute_standard_query_auto_routes_hard_query_to_enterprise(monke
     session = FakeAsyncSession(namespace=namespace)
 
     async def fake_retrieve_hybrid_candidates(**kwargs):
-        assert kwargs["execution_tier"] is ExecutionTier.ENTERPRISE
-        assert len(kwargs["query_plan"].retrieval_queries) > 3
-        assert any("difference" in query.casefold() for query in kwargs["query_plan"].retrieval_queries)
+        assert kwargs["execution_tier"] is ExecutionTier.STANDARD
+        assert len(kwargs["query_plan"].retrieval_queries) == 3
+        assert kwargs["query_plan"].retrieval_queries == (
+            "pilot costs",
+            "pilot savings",
+            "compare pilot costs and savings",
+        )
         return _retrieval_bundle(
             tenant_context.tenant_id,
             namespace_id,
             debug={
-                "execution_tier": "enterprise",
-                "reranker": {"attempted": True, "applied": False, "backend": "disabled"},
+                "execution_tier": "standard",
+                "reranker": {
+                    "attempted": True,
+                    "applied": False,
+                    "backend": "disabled",
+                },
                 "freshness": {"applied": False, "reason": "not_requested"},
                 "top_fused_hits": [{"chunk_id": "chunk-1", "score": 0.95}],
             },
@@ -863,23 +772,29 @@ async def test_execute_standard_query_auto_routes_hard_query_to_enterprise(monke
 
     trace = session.added[0]
     routing = trace.verifier_result["execution_routing"]
-    assert trace.requested_tier is ExecutionTier.ENTERPRISE
-    assert trace.router_recommendation is ExecutionTier.ENTERPRISE
-    assert trace.effective_tier is ExecutionTier.ENTERPRISE
-    assert trace.routing_reason == "enterprise_auto_hard_query"
-    assert routing["request_source"] == "auto_router"
-    assert routing["route_triggers"] == ["comparison_query", "multi_attribute_query", "multi_intent_retrieval"]
-    assert trace.verifier_result["retrieval_debug"]["execution_tier"] == "enterprise"
-    assert trace.verifier_result["evidence_debug"]["selected_evidence_ids"] == ["chunk-1"]
+    assert trace.requested_tier is ExecutionTier.STANDARD
+    assert trace.router_recommendation is ExecutionTier.STANDARD
+    assert trace.effective_tier is ExecutionTier.STANDARD
+    assert trace.routing_reason == "standard_default"
+    assert routing["request_source"] == "default"
+    assert routing["route_triggers"] == []
+    assert trace.verifier_result["retrieval_debug"]["execution_tier"] == "standard"
+    assert trace.verifier_result["evidence_debug"]["selected_evidence_ids"] == [
+        "chunk-1"
+    ]
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_keeps_instant_mode_on_standard(monkeypatch) -> None:
+async def test_execute_standard_query_keeps_instant_mode_on_standard(
+    monkeypatch,
+) -> None:
     """Instant mode should not auto-route even when a query looks Enterprise-worthy."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Compare the pilot costs and savings")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Compare the pilot costs and savings"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -926,16 +841,20 @@ async def test_execute_standard_query_keeps_instant_mode_on_standard(monkeypatch
     assert trace.effective_tier is ExecutionTier.STANDARD
     assert trace.routing_reason == "standard_default"
     assert routing["request_source"] == "default"
-    assert routing["route_triggers"] == ["comparison_query", "multi_attribute_query", "multi_intent_retrieval"]
+    assert routing["route_triggers"] == []
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_keeps_hard_query_on_standard_when_enterprise_disabled(monkeypatch) -> None:
+async def test_execute_standard_query_keeps_hard_query_on_standard_when_enterprise_disabled(
+    monkeypatch,
+) -> None:
     """Auto routing should remain a no-op when Enterprise is disabled."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Compare the pilot costs and savings")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Compare the pilot costs and savings"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -985,12 +904,16 @@ async def test_execute_standard_query_keeps_hard_query_on_standard_when_enterpri
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_uses_enterprise_for_thinking_mode(monkeypatch) -> None:
+async def test_execute_standard_query_uses_enterprise_for_thinking_mode(
+    monkeypatch,
+) -> None:
     """Thinking mode should explicitly route through Enterprise when it is enabled."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="How does grounded work?")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="How does grounded work?"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1022,16 +945,22 @@ async def test_execute_standard_query_uses_enterprise_for_thinking_mode(monkeypa
     assert trace.requested_tier is ExecutionTier.ENTERPRISE
     assert trace.effective_tier is ExecutionTier.ENTERPRISE
     assert trace.routing_reason == "thinking_mode_enterprise"
-    assert trace.verifier_result["execution_routing"]["request_source"] == "selected_mode"
+    assert (
+        trace.verifier_result["execution_routing"]["request_source"] == "selected_mode"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_falls_back_cleanly_for_thinking_mode_when_disabled(monkeypatch) -> None:
+async def test_execute_standard_query_falls_back_cleanly_for_thinking_mode_when_disabled(
+    monkeypatch,
+) -> None:
     """Thinking mode should stay explainable when Enterprise is disabled."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="How does grounded work?")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="How does grounded work?"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1063,16 +992,22 @@ async def test_execute_standard_query_falls_back_cleanly_for_thinking_mode_when_
     assert trace.requested_tier is ExecutionTier.ENTERPRISE
     assert trace.effective_tier is ExecutionTier.STANDARD
     assert trace.routing_reason == "thinking_mode_fallback_standard"
-    assert trace.verifier_result["execution_routing"]["request_source"] == "selected_mode"
+    assert (
+        trace.verifier_result["execution_routing"]["request_source"] == "selected_mode"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_auto_routes_namespace_floor_to_critical(monkeypatch) -> None:
+async def test_execute_standard_query_auto_routes_namespace_floor_to_critical(
+    monkeypatch,
+) -> None:
     """Auto mode should honor a namespace that requires the Critical tier."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Summarize the compliance policy")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Summarize the compliance policy"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1115,12 +1050,16 @@ async def test_execute_standard_query_auto_routes_namespace_floor_to_critical(mo
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_persists_critical_request_trace_metadata(monkeypatch) -> None:
+async def test_execute_standard_query_persists_critical_request_trace_metadata(
+    monkeypatch,
+) -> None:
     """Critical requests should persist explicit fallback verification metadata."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify the policy exception")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify the policy exception"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1132,7 +1071,9 @@ async def test_execute_standard_query_persists_critical_request_trace_metadata(m
         assert kwargs["execution_tier"] is ExecutionTier.STANDARD
         return _retrieval_bundle(tenant_context.tenant_id, namespace_id)
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del query_text, evidence_package
         return type(
             "GroundedDraftStub",
@@ -1140,11 +1081,18 @@ async def test_execute_standard_query_persists_critical_request_trace_metadata(m
             {
                 "answer_text": "Grounded supports tenant-safe uploads [E001].",
                 "cited_evidence_ids": ["chunk-1"],
-                "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
+                "citation_snippets": {
+                    "chunk-1": "Grounded supports tenant-safe uploads."
+                },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
@@ -1174,20 +1122,29 @@ async def test_execute_standard_query_persists_critical_request_trace_metadata(m
     assert trace.routing_reason == "critical_requested_fallback_standard"
     assert trace.verifier_result["verification_applied"] is True
     assert trace.verifier_result["verification_outcome"] == "accepted"
-    assert trace.verifier_result["verification_mode"] == "critical_requested_fallback_standard"
+    assert (
+        trace.verifier_result["verification_mode"]
+        == "critical_requested_fallback_standard"
+    )
     assert trace.verifier_result["bounded_correction_attempted"] is False
     assert trace.verifier_result["contradiction_detected"] is False
     assert trace.verifier_result["unsupported_claims_detected"] is False
-    assert trace.verifier_result["execution_routing"]["request_source"] == "selected_mode"
+    assert (
+        trace.verifier_result["execution_routing"]["request_source"] == "selected_mode"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_runs_critical_verifier_when_enabled(monkeypatch) -> None:
+async def test_execute_standard_query_runs_critical_verifier_when_enabled(
+    monkeypatch,
+) -> None:
     """Verified mode should use the first strict Critical verification pass when enabled."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify the export workflow")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify the export workflow"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1199,7 +1156,9 @@ async def test_execute_standard_query_runs_critical_verifier_when_enabled(monkey
         assert kwargs["execution_tier"] is ExecutionTier.CRITICAL
         return _retrieval_bundle(tenant_context.tenant_id, namespace_id)
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del query_text, evidence_package
         return type(
             "GroundedDraftStub",
@@ -1207,11 +1166,18 @@ async def test_execute_standard_query_runs_critical_verifier_when_enabled(monkey
             {
                 "answer_text": "Grounded supports offline exports [E001].",
                 "cited_evidence_ids": ["chunk-1"],
-                "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
+                "citation_snippets": {
+                    "chunk-1": "Grounded supports tenant-safe uploads."
+                },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
@@ -1244,16 +1210,23 @@ async def test_execute_standard_query_runs_critical_verifier_when_enabled(monkey
     assert trace.verifier_result["verification_reason"] == "UNSUPPORTED_CLAIMS"
     assert trace.verifier_result["critical_verifier"]["decision"] == "refuse"
     assert trace.verifier_result["critical_verifier"]["unsupported_claim_count"] == 1
-    assert trace.verifier_result["critical_verifier"]["unsupported_claims_detected"] is True
+    assert (
+        trace.verifier_result["critical_verifier"]["unsupported_claims_detected"]
+        is True
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_degrades_partial_critical_claims(monkeypatch) -> None:
+async def test_execute_standard_query_degrades_partial_critical_claims(
+    monkeypatch,
+) -> None:
     """Critical mode should degrade partially supported claims without fully accepting them."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify tenant-safe exports")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify tenant-safe exports"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1265,7 +1238,9 @@ async def test_execute_standard_query_degrades_partial_critical_claims(monkeypat
         assert kwargs["execution_tier"] is ExecutionTier.CRITICAL
         return _retrieval_bundle(tenant_context.tenant_id, namespace_id)
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del query_text, evidence_package
         return type(
             "GroundedDraftStub",
@@ -1273,11 +1248,18 @@ async def test_execute_standard_query_degrades_partial_critical_claims(monkeypat
             {
                 "answer_text": "Grounded supports tenant-safe exports [E001].",
                 "cited_evidence_ids": ["chunk-1"],
-                "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
+                "citation_snippets": {
+                    "chunk-1": "Grounded supports tenant-safe uploads."
+                },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
@@ -1307,16 +1289,23 @@ async def test_execute_standard_query_degrades_partial_critical_claims(monkeypat
     assert result.response.confidence_score < 0.5
     assert trace.verifier_result["verification_reason"] == "PARTIAL_SUPPORT"
     assert trace.verifier_result["critical_verifier"]["decision"] == "degrade"
-    assert trace.verifier_result["critical_verifier"]["partially_supported_claim_count"] == 1
+    assert (
+        trace.verifier_result["critical_verifier"]["partially_supported_claim_count"]
+        == 1
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_degrades_critical_contradictions(monkeypatch) -> None:
+async def test_execute_standard_query_degrades_critical_contradictions(
+    monkeypatch,
+) -> None:
     """Critical mode should degrade when selected evidence conflicts materially."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify tenant-safe uploads")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify tenant-safe uploads"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1328,7 +1317,9 @@ async def test_execute_standard_query_degrades_critical_contradictions(monkeypat
         assert kwargs["execution_tier"] is ExecutionTier.CRITICAL
         return _conflicting_retrieval_bundle(tenant_context.tenant_id, namespace_id)
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del query_text, evidence_package
         return type(
             "GroundedDraftStub",
@@ -1341,9 +1332,14 @@ async def test_execute_standard_query_degrades_critical_contradictions(monkeypat
                     "chunk-2": "Grounded does not support tenant-safe uploads.",
                 },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 2,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
@@ -1375,18 +1371,32 @@ async def test_execute_standard_query_degrades_critical_contradictions(monkeypat
     assert trace.verifier_result["verification_reason"] == "CONTRADICTORY_EVIDENCE"
     assert trace.verifier_result["critical_verifier"]["decision"] == "degrade"
     assert trace.verifier_result["critical_verifier"]["contradiction_detected"] is True
-    assert trace.verifier_result["critical_verifier"]["source_conflict_detected"] is True
-    assert trace.verifier_result["critical_verifier"]["conflict_policy"]["resolution_mode"] == "surface_conflict"
-    assert trace.verifier_result["evidence_debug"]["critical_policy"]["conflict_resolution"]["freshness_profile"] == "balanced"
+    assert (
+        trace.verifier_result["critical_verifier"]["source_conflict_detected"] is True
+    )
+    assert (
+        trace.verifier_result["critical_verifier"]["conflict_policy"]["resolution_mode"]
+        == "surface_conflict"
+    )
+    assert (
+        trace.verifier_result["evidence_debug"]["critical_policy"][
+            "conflict_resolution"
+        ]["freshness_profile"]
+        == "balanced"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_retries_critical_support_once(monkeypatch) -> None:
+async def test_execute_standard_query_retries_critical_support_once(
+    monkeypatch,
+) -> None:
     """Critical mode should run one bounded corrective retry when support is weak."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify offline exports")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify offline exports"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1417,7 +1427,9 @@ async def test_execute_standard_query_retries_critical_support_once(monkeypatch)
             debug=None,
         )
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del query_text
         text = evidence_package.items[0].text
         if "offline exports" in text:
@@ -1434,9 +1446,14 @@ async def test_execute_standard_query_retries_critical_support_once(monkeypatch)
                 "cited_evidence_ids": [chunk_id],
                 "citation_snippets": {chunk_id: text},
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
@@ -1468,16 +1485,26 @@ async def test_execute_standard_query_retries_critical_support_once(monkeypatch)
     assert result.response.degraded_reasons == []
     assert result.response.confidence_score >= 0.5
     assert trace.verifier_result["verification_outcome"] == "accepted"
-    assert trace.verifier_result["critical_verifier"]["bounded_correction_attempted"] is True
+    assert (
+        trace.verifier_result["critical_verifier"]["bounded_correction_attempted"]
+        is True
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_persists_critical_policy_metadata(monkeypatch) -> None:
+async def test_execute_standard_query_persists_critical_policy_metadata(
+    monkeypatch,
+) -> None:
     """Critical traces should persist policy visibility for external and internal recovery."""
+    monkeypatch.setattr(
+        "app.services.query.generate_answer_from_evidence", _echo_source_draft
+    )
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify tenant-safe uploads")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify tenant-safe uploads"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1509,19 +1536,40 @@ async def test_execute_standard_query_persists_critical_policy_metadata(monkeypa
     )
 
     trace = session.added[0]
-    policy = trace.verifier_result["critical_verifier"]
-    assert trace.verifier_result["evidence_debug"]["critical_policy"]["external_fallback"]["allowed"] is True
-    assert trace.verifier_result["evidence_debug"]["critical_policy"]["external_fallback"]["reason"] == "allowlisted_policy_enabled"
-    assert trace.verifier_result["evidence_debug"]["critical_policy"]["internal_model_retrieval"]["allowed"] is False
+    assert (
+        trace.verifier_result["evidence_debug"]["critical_policy"]["external_fallback"][
+            "allowed"
+        ]
+        is True
+    )
+    assert (
+        trace.verifier_result["evidence_debug"]["critical_policy"]["external_fallback"][
+            "reason"
+        ]
+        == "allowlisted_policy_enabled"
+    )
+    assert (
+        trace.verifier_result["evidence_debug"]["critical_policy"][
+            "internal_model_retrieval"
+        ]["allowed"]
+        is False
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_persists_internal_model_retrieval_policy(monkeypatch) -> None:
+async def test_execute_standard_query_persists_internal_model_retrieval_policy(
+    monkeypatch,
+) -> None:
     """Critical traces should show when internal model retrieval is policy-enabled."""
+    monkeypatch.setattr(
+        "app.services.query.generate_answer_from_evidence", _echo_source_draft
+    )
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify tenant-safe uploads")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify tenant-safe uploads"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1553,17 +1601,31 @@ async def test_execute_standard_query_persists_internal_model_retrieval_policy(m
     )
 
     trace = session.added[0]
-    assert trace.verifier_result["evidence_debug"]["critical_policy"]["internal_model_retrieval"]["allowed"] is True
-    assert trace.verifier_result["evidence_debug"]["critical_policy"]["internal_model_retrieval"]["reason"] == "policy_enabled"
+    assert (
+        trace.verifier_result["evidence_debug"]["critical_policy"][
+            "internal_model_retrieval"
+        ]["allowed"]
+        is True
+    )
+    assert (
+        trace.verifier_result["evidence_debug"]["critical_policy"][
+            "internal_model_retrieval"
+        ]["reason"]
+        == "policy_enabled"
+    )
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_records_internal_retrieval_recovery_when_degraded(monkeypatch) -> None:
+async def test_execute_standard_query_records_internal_retrieval_recovery_when_degraded(
+    monkeypatch,
+) -> None:
     """Critical degraded recovery should re-check the answer against expanded grounded evidence."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
-    query_request = QueryRequest(namespace_id=namespace_id, query="Verify offline exports")
+    query_request = QueryRequest(
+        namespace_id=namespace_id, query="Verify offline exports"
+    )
     namespace = type(
         "NamespaceStub",
         (),
@@ -1604,7 +1666,9 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
             debug=None,
         )
 
-    async def fake_generate_answer_from_evidence(*, query_text, evidence_package, **kwargs):
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
         del query_text, evidence_package
         return type(
             "GroundedDraftStub",
@@ -1612,15 +1676,24 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
             {
                 "answer_text": "Grounded supports tenant-safe exports [E001].",
                 "cited_evidence_ids": ["chunk-1"],
-                "citation_snippets": {"chunk-1": "Grounded supports tenant-safe uploads."},
+                "citation_snippets": {
+                    "chunk-1": "Grounded supports tenant-safe uploads."
+                },
                 "generator_provider": "local-grounded-v1",
+                "is_refusal": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
-                "token_usage": {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0},
+                "token_usage": {
+                    "prompt_tokens": 0,
+                    "completion_tokens": 0,
+                    "total_tokens": 0,
+                },
             },
         )()
 
-    def fake_package_evidence(retrieval_bundle, *, query_text=None, limit=None, execution_tier=None):
+    def fake_package_evidence(
+        retrieval_bundle, *, query_text=None, limit=None, execution_tier=None
+    ):
         del query_text, limit, execution_tier
         first_hit = retrieval_bundle.fused_hits[0]
         return EvidencePackage(
@@ -1679,4 +1752,69 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
     assert trace.verifier_result["verification_outcome"] == "degraded"
     assert result.response.confidence_label == "low"
     assert result.response.degraded_reasons
-    assert trace.verifier_result["critical_verifier"]["recovery_paths"]["internal_model_retrieval"]["used"] is True
+    assert (
+        trace.verifier_result["critical_verifier"]["recovery_paths"][
+            "internal_model_retrieval"
+        ]["used"]
+        is True
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "query_text",
+    [
+        "Hi",
+        "hi can you help me",
+        "heyyyy",
+        "how are u",
+        "What does this document mean?",
+    ],
+)
+async def test_every_service_turn_uses_retrieval_and_preserves_the_model_explanation(
+    monkeypatch, query_text
+):
+    from app.pipeline.contracts import GroundedAnswerDraft
+    from unittest.mock import AsyncMock
+
+    tenant = _tenant_context()
+    namespace_id = uuid.uuid4()
+    session = FakeAsyncSession(
+        namespace=type(
+            "NamespaceStub", (), {"min_execution_tier": ExecutionTier.STANDARD}
+        )()
+    )
+    retrieve = AsyncMock(return_value=RetrievalBundle([], [], []))
+    generate = AsyncMock(
+        return_value=GroundedAnswerDraft(
+            "I can help explore the connected sources. No passages are currently available.",
+            [],
+            {},
+            "fixture",
+            is_refusal=True,
+        )
+    )
+    monkeypatch.setattr("app.services.query.retrieve_hybrid_candidates", retrieve)
+    monkeypatch.setattr("app.services.query.generate_answer_from_evidence", generate)
+    monkeypatch.setattr("app.services.query.get_settings", lambda: _settings())
+    result = await execute_standard_query(
+        session=session,
+        tenant_context=tenant,
+        query_request=QueryRequest(namespace_id=namespace_id, query=query_text),
+    )
+    retrieve.assert_awaited_once()
+    generate.assert_awaited_once()
+    assert generate.call_args.kwargs["query_text"] == query_text
+    assert result.response.answer == generate.return_value.answer_text
+
+
+async def _echo_source_draft(**kwargs):
+    from app.pipeline.contracts import GroundedAnswerDraft
+
+    item = kwargs["evidence_package"].items[0]
+    return GroundedAnswerDraft(
+        item.text + " [" + item.citation_id + "]",
+        [item.chunk_id],
+        {item.chunk_id: item.text},
+        "fixture",
+    )

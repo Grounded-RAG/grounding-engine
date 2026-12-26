@@ -59,7 +59,9 @@ async def ping_database() -> bool:
 async def dispose_database() -> None:
     """Dispose the cached engine and clear DB-related caches."""
 
-    engine = get_async_engine()
-    await engine.dispose()
-    get_session_factory.cache_clear()
-    get_async_engine.cache_clear()
+    try:
+        if get_async_engine.cache_info().currsize:
+            await get_async_engine().dispose()
+    finally:
+        get_session_factory.cache_clear()
+        get_async_engine.cache_clear()

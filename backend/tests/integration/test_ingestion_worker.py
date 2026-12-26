@@ -11,7 +11,7 @@ import psycopg
 import pytest
 
 from app.config import get_settings
-from app.core.database import dispose_database, get_session_factory
+from app.core.database import get_session_factory
 from app.models import (
     DocumentStatus,
     ExecutionTier,
@@ -45,7 +45,7 @@ def _sync_database_url() -> str:
 
 
 @pytest.fixture()
-def seeded_ingestion_job() -> SeededIngestionJobData:
+def seeded_ingestion_job(async_runner: asyncio.Runner) -> SeededIngestionJobData:
     """Seed one queued ingestion job and its source document."""
 
     tenant_id = uuid.uuid4()
@@ -163,7 +163,6 @@ def seeded_ingestion_job() -> SeededIngestionJobData:
             cursor.execute("delete from documents where tenant_id = %s", (tenant_id,))
             cursor.execute("delete from namespaces where tenant_id = %s", (tenant_id,))
             cursor.execute("delete from tenants where tenant_id = %s", (tenant_id,))
-    asyncio.run(dispose_database())
 
 
 def _fetch_job_and_document(job_id: uuid.UUID, tenant_id: uuid.UUID) -> tuple[tuple, tuple]:
@@ -198,6 +197,7 @@ def _fetch_job_and_document(job_id: uuid.UUID, tenant_id: uuid.UUID) -> tuple[tu
 
 def test_claim_ingestion_job_marks_running_and_processing(
     seeded_ingestion_job: SeededIngestionJobData,
+    async_runner: asyncio.Runner,
 ) -> None:
     """Claiming a queued job should transition it into active processing."""
 
@@ -213,7 +213,7 @@ def test_claim_ingestion_job_marks_running_and_processing(
         assert context.namespace_id == seeded_ingestion_job.namespace_id
         assert context.attempt_count == 1
 
-    asyncio.run(_run())
+    async_runner.run(_run())
 
     job_row, document_row = _fetch_job_and_document(
         seeded_ingestion_job.job_id,
@@ -230,6 +230,7 @@ def test_claim_ingestion_job_marks_running_and_processing(
 
 def test_mark_ingestion_job_failed_persists_failure_details(
     seeded_ingestion_job: SeededIngestionJobData,
+    async_runner: asyncio.Runner,
 ) -> None:
     """Failing a job should persist the reason and fail the source document too."""
 
@@ -252,7 +253,7 @@ def test_mark_ingestion_job_failed_persists_failure_details(
         assert failure.document_status is DocumentStatus.FAILED
         assert failure.error_code == "EXTRACTION_FAILED"
 
-    asyncio.run(_run())
+    async_runner.run(_run())
 
     job_row, document_row = _fetch_job_and_document(
         seeded_ingestion_job.job_id,
@@ -267,6 +268,7 @@ def test_mark_ingestion_job_failed_persists_failure_details(
 
 def test_run_ingestion_job_marks_failure_for_processor_error(
     seeded_ingestion_job: SeededIngestionJobData,
+    async_runner: asyncio.Runner,
 ) -> None:
     """Worker scaffold should translate processor failures into job failures."""
 
@@ -276,7 +278,7 @@ def test_run_ingestion_job_marks_failure_for_processor_error(
             "Downstream ingestion stages are not implemented yet.",
         )
 
-    result = asyncio.run(
+    result = async_runner.run(
         run_ingestion_job(
             seeded_ingestion_job.job_id,
             processor=_processor,
@@ -299,13 +301,14 @@ def test_run_ingestion_job_marks_failure_for_processor_error(
 
 def test_run_ingestion_job_leaves_claimed_job_running_on_success(
     seeded_ingestion_job: SeededIngestionJobData,
+    async_runner: asyncio.Runner,
 ) -> None:
     """Successful scaffold runs should leave the job active for downstream stages."""
 
     async def _processor(_context) -> None:
         return None
 
-    result = asyncio.run(
+    result = async_runner.run(
         run_ingestion_job(
             seeded_ingestion_job.job_id,
             processor=_processor,

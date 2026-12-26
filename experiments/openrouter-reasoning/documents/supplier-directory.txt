@@ -1,0 +1,8 @@
+APPROVED SUPPLIER DIRECTORY — REVISION 5
+Effective: 2024-04-15
+
+Asterfield Engineering's escalation contact is Priya Nair. Asterfield Engineering's escalation email is seabrook-escalation@asterfield.example. Its main office is in Bergen, Norway. Use the escalation email when normal support handling has not resolved an issue. The email address is a fictional test address and must not be contacted.
+
+Westhaven Logistics handles transport queries through dispatch@westhaven.example. Its main office is in Bristol, United Kingdom. These transport contacts cannot authorize engineering design changes. Procurement must verify the supplier company before selecting an escalation route; a person's project assignment alone does not establish which company handles the escalation.
+
+The directory records supplier details and does not assign project leads. Individual employment is recorded in the approved personnel register. Any change to a supplier's bank information requires a separate verification process and is outside the scope of this test pack.

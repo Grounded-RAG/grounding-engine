@@ -77,7 +77,7 @@ services:
       S3_ENDPOINT_URL: http://minio:9000
       S3_SECURE: "false"
     working_dir: /app
-    command: arq app.worker_settings.WorkerSettings
+    command: python -m arq app.worker_settings.WorkerSettings
     volumes:
       - ./backend:/app
     depends_on:

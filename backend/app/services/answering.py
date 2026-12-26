@@ -24,12 +24,6 @@ async def answer_from_evidence(
 ) -> GroundedAnswerResponse:
     """Return a grounded or degraded response from the available evidence."""
 
-    if not evidence_package.items:
-        return shape_degraded_response(
-            reason="NO_GROUNDED_EVIDENCE",
-            answer_text="I could not find grounded evidence for this query.",
-        )
-
     try:
         draft = await generate_answer_from_evidence(
             query_text=query_text,

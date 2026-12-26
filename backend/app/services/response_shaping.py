@@ -21,17 +21,9 @@ class ResponseShapingError(RuntimeError):
 _WHITESPACE_PATTERN = re.compile(r"\s+")
 
 
-def _normalize_quote(quote: str, *, max_length: int = 180) -> str:
-    """Trim and normalize citation snippets so the inspector stays readable."""
-
-    normalized = _WHITESPACE_PATTERN.sub(" ", quote).strip().strip('"')
-    if len(normalized) <= max_length:
-        return normalized
-
-    truncated = normalized[: max_length - 1].rsplit(" ", 1)[0].strip()
-    if not truncated:
-        truncated = normalized[: max_length - 1].strip()
-    return f"{truncated}..."
+def _normalize_quote(quote: str) -> str:
+    """Preserve verified source text; display truncation belongs in the UI."""
+    return _WHITESPACE_PATTERN.sub(" ", quote).strip().strip('"')
 
 
 def _calculate_confidence(
@@ -39,7 +31,11 @@ def _calculate_confidence(
     cited_items: list[EvidenceItem],
     draft: GroundedAnswerDraft,
 ) -> float:
-    """Estimate grounded confidence from retrieval strength and support coverage."""
+    """Retain the legacy retrieval diagnostic for API compatibility.
+
+    This is not calibrated confidence or answer completeness. It must not gate
+    source-backed answers or be shown as a probability in the product.
+    """
 
     average_score = sum(item.score for item in cited_items) / len(cited_items)
     retrieval_signal = min(
@@ -49,7 +45,7 @@ def _calculate_confidence(
     support_signal = min(max(draft.support_coverage, 0.0), 1.0)
     diversity_signal = min(max(draft.source_diversity, 0) / 2, 1.0)
     citation_signal = min(len(cited_items) / 3, 1.0)
-    calibrated = min(
+    diagnostic = min(
         0.45 * retrieval_signal
         + 0.25 * support_signal
         + 0.15 * citation_signal
@@ -57,13 +53,13 @@ def _calculate_confidence(
         1.0,
     )
     if len(cited_items) >= 2 and support_signal >= 0.95 and diversity_signal >= 1.0:
-        calibrated = min(calibrated + 0.05, 1.0)
+        diagnostic = min(diagnostic + 0.05, 1.0)
     if len(cited_items) == 1 and support_signal < 0.7:
-        calibrated = max(calibrated - 0.08, 0.0)
+        diagnostic = max(diagnostic - 0.08, 0.0)
     if len(cited_items) >= 2 and support_signal < 0.68:
-        calibrated = max(calibrated - 0.04, 0.0)
+        diagnostic = max(diagnostic - 0.04, 0.0)
     return round(
-        calibrated,
+        diagnostic,
         4,
     )
 
@@ -75,10 +71,22 @@ def shape_grounded_response(
 ) -> GroundedAnswerResponse:
     """Shape a grounded draft and evidence package into a structured response."""
 
-    evidence_by_chunk_id = {
-        item.chunk_id: item
-        for item in evidence_package.items
-    }
+    if draft.is_refusal:
+        if draft.cited_evidence_ids or draft.citation_snippets:
+            raise ResponseShapingError("Refusals must not claim source support.")
+        return shape_degraded_response(
+            reason="INSUFFICIENT_SUPPORT"
+            if evidence_package.items
+            else "NO_GROUNDED_EVIDENCE",
+            answer_text=draft.answer_text,
+        ).model_copy(
+            update={
+                "generator_provider": draft.generator_provider,
+                **provider_metadata(draft.generator_provider),
+            }
+        )
+
+    evidence_by_chunk_id = {item.chunk_id: item for item in evidence_package.items}
 
     cited_items: list[EvidenceItem] = []
     seen_chunk_ids: set[str] = set()
@@ -95,7 +103,9 @@ def shape_grounded_response(
         seen_chunk_ids.add(chunk_id)
 
     if not cited_items:
-        raise ResponseShapingError("Structured responses require at least one citation.")
+        raise ResponseShapingError(
+            "Structured responses require at least one citation."
+        )
 
     citations = [
         CitationResponse(
@@ -103,7 +113,9 @@ def shape_grounded_response(
             chunk_id=item.chunk_id,
             document_id=item.document_id,
             chunk_index=item.chunk_index,
-            quote=_normalize_quote(draft.citation_snippets.get(item.chunk_id) or item.text),
+            quote=_normalize_quote(
+                draft.citation_snippets.get(item.chunk_id) or item.text
+            ),
         )
         for item in cited_items
     ]
@@ -111,20 +123,11 @@ def shape_grounded_response(
         cited_items=cited_items,
         draft=draft,
     )
-    support_signal = min(max(draft.support_coverage, 0.0), 1.0)
+    # Rank, unused retrieved chunks, and the number of search channels do not
+    # establish whether a factual claim is supported. Dedicated source/citation
+    # validation runs upstream; the Critical verifier can still reject claims.
     degraded_reasons: list[str] = []
     verification_status = "passed"
-    if confidence_score < 0.25:
-        verification_status = "degraded"
-        degraded_reasons.append("LOW_CONFIDENCE_SUPPORT")
-    elif confidence_score < 0.5:
-        degraded_reasons.append("PARTIAL_EVIDENCE")
-    elif (
-        len(cited_items) >= 2
-        and (confidence_score < 0.7 or support_signal < 0.75)
-        and support_signal < 0.82
-    ):
-        degraded_reasons.append("AMBIGUOUS_SUPPORT")
     confidence_label = confidence_label_for_score(confidence_score)
     support_summary = support_summary_for_response(
         confidence_score=confidence_score,

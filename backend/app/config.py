@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     openai_base_url: AnyHttpUrl = "https://api.openai.com/v1"
     openai_model: str = "gpt-4.1-mini"
     openai_timeout_seconds: int = 30
+    openrouter_free_only: bool = False
     provider_max_retries: int = 2
     provider_retry_backoff_ms: int = 250
     qdrant_url: AnyHttpUrl = "http://localhost:6333"
@@ -68,7 +69,7 @@ class Settings(BaseSettings):
     retrieval_overfetch_factor: int = 4
     retrieval_mode: RetrievalMode = "dense_only"
     rrf_smoothing_constant: int = 60
-    evidence_package_limit: int = 3
+    evidence_package_limit: int = 8
     enterprise_enabled: bool = True
     enterprise_trace_metadata_enabled: bool = True
     enterprise_auto_routing_enabled: bool = True

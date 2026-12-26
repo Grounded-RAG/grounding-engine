@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+import pytest
 
 from app.api.deps import TenantContext
 from app.models import ExecutionTier, SubscriptionPlan, UserFacingMode
@@ -46,8 +47,18 @@ def test_capabilities_enable_only_standard_backed_modes_for_free_plan() -> None:
     assert modes[UserFacingMode.VERIFIED].availability_reason == "plan_restricted"
 
 
-def test_capabilities_enable_thinking_and_verified_when_critical_is_live() -> None:
-    """Enterprise-capable tenants should receive Thinking and Verified when Critical is enabled."""
+@pytest.mark.parametrize("critical_enabled", [False, True])
+def test_capabilities_enable_thinking_and_verified_when_critical_is_live(
+    monkeypatch, critical_enabled: bool,
+) -> None:
+    """Verified availability follows the explicit Critical feature setting."""
+
+    monkeypatch.setattr(
+        capabilities_module, "get_settings",
+        lambda: type("SettingsStub", (), {
+            "enterprise_enabled": True, "critical_enabled": critical_enabled, "generator_backend": "local_grounded_v1",
+        })(),
+    )
 
     response = build_capabilities_response(
         tenant_context=_tenant_context(
@@ -62,8 +73,10 @@ def test_capabilities_enable_thinking_and_verified_when_critical_is_live() -> No
     assert modes[UserFacingMode.INSTANT].enabled is True
     assert modes[UserFacingMode.THINKING].enabled is True
     assert modes[UserFacingMode.THINKING].availability_reason is None
-    assert modes[UserFacingMode.VERIFIED].enabled is True
-    assert modes[UserFacingMode.VERIFIED].availability_reason is None
+    assert modes[UserFacingMode.VERIFIED].enabled is critical_enabled
+    assert modes[UserFacingMode.VERIFIED].availability_reason == (
+        None if critical_enabled else "coming_soon"
+    )
 
 
 def test_capabilities_respect_max_execution_tier_before_future_implementation() -> None:
@@ -118,7 +131,7 @@ def test_capabilities_enable_verified_when_critical_is_live(monkeypatch) -> None
         lambda: type(
             "SettingsStub",
             (),
-            {"enterprise_enabled": True, "critical_enabled": True},
+            {"enterprise_enabled": True, "critical_enabled": True, "generator_backend": "local_grounded_v1"},
         )(),
     )
 
