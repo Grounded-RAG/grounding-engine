@@ -27,3 +27,6 @@ backend/reports/diagnosis-baseline/
 backend/reports/diagnosis-current/
 experiments/openrouter-reasoning/results/
 experiments/openrouter-reasoning/report.md
+
+# Downloaded datasets, models and database used by the retrieval benchmark.
+experiments/retrieval-benchmark/.cache/
