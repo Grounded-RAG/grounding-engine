@@ -2,9 +2,9 @@
 
 Every system gets the same documents, the application's own chunks and the same
 passage budget. The application rows run the real `retrieve_hybrid_candidates`
-against PostgreSQL. Only three things are replaced: the embedding call, the
-vector database call (exact search in memory) and the document dates (random,
-because BEIR has none). Relevance labels are used only by `score_ranking`.
+against PostgreSQL and Qdrant. Only the embedding call is replaced, by a cache of
+vectors from the application's default model. Relevance labels are used only by
+`score_ranking`.
 """
 
 from __future__ import annotations
@@ -15,13 +15,11 @@ import csv
 import io
 import json
 import math
-import random
 import re
 import sys
 import urllib.request
 import uuid
 import zipfile
-from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -136,17 +134,6 @@ def model_vectors(name: str, texts: list[str], questions: list[str]):
     return saved["E"], saved["Q"]
 
 
-def hash_vectors(texts: list[str], questions: list[str]):
-    """The application's default embedding backend."""
-
-    from app.core.embeddings import build_dense_embedding
-
-    return tuple(
-        np.array([build_dense_embedding(t, dimensions=128) for t in group], np.float32)
-        for group in (texts, questions)
-    )
-
-
 def nearest(passages: np.ndarray, question: np.ndarray, limit: int) -> list[tuple[int, float]]:
     similarity = passages @ question
     top = np.argpartition(-similarity, limit)[:limit]
@@ -220,8 +207,40 @@ async def index_chunks(engine, chunks) -> None:
             await connection.execute(insert(DocumentChunkRecord), rows[start : start + 1000])
 
 
+def index_vectors(chunks, passages: np.ndarray) -> None:
+    """Fill the Qdrant collection through the application's own indexing functions."""
+
+    from app.core import qdrant_client
+    from app.core.local_embeddings import encode_keywords
+    from qdrant_client import models
+
+    keywords = encode_keywords([chunk.text for _, _, chunk in chunks], purpose="document")
+    points = [
+        models.PointStruct(
+            id=position,
+            vector={
+                qdrant_client.DENSE_VECTOR: passages[position].tolist(),
+                qdrant_client.KEYWORD_VECTOR: keywords[position],
+            },
+            payload={
+                "chunk_id": chunk.chunk_id,
+                "tenant_id": str(TENANT_ID),
+                "namespace_id": str(NAMESPACE_ID),
+                "document_id": str(document_id),
+                "chunk_index": chunk.chunk_index,
+                "text": chunk.text,
+            },
+        )
+        for position, (_, document_id, chunk) in enumerate(chunks)
+    ]
+    for start in range(0, len(points), 500):
+        qdrant_client.upsert_dense_points(
+            points=points[start : start + 500], vector_size=passages.shape[1]
+        )
+
+
 async def application_rankings(
-    engine, chunks, questions, passages, question_vectors, *, tier: str, **overrides
+    engine, questions, question_vectors, *, tier: str, **overrides
 ) -> dict[str, list[str]]:
     """Run the application's retrieval with explicit settings, ignoring any .env file."""
 
@@ -232,41 +251,15 @@ async def application_rankings(
     from sqlalchemy.ext.asyncio import AsyncSession
 
     vector_by_question = dict(zip(questions.values(), question_vectors))
-    rng = random.Random(7)
-    start = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    dates = {
-        document_id: start + timedelta(minutes=rng.randrange(500_000))
-        for document_id in sorted({document_id for _, document_id, _ in chunks})
-    }
 
     async def embed_texts(texts, *, purpose="generic"):
-        return [DenseEmbedding(text=t, vector=vector_by_question[t]) for t in texts]
-
-    def search_dense_points(*, query_vector, tenant_id, namespace_id, limit):
-        points = []
-        for position, similarity in nearest(passages, query_vector, limit):
-            _, document_id, chunk = chunks[position]
-            payload = {
-                "chunk_id": chunk.chunk_id,
-                "tenant_id": tenant_id,
-                "namespace_id": namespace_id,
-                "document_id": document_id,
-                "chunk_index": chunk.chunk_index,
-                "text": chunk.text,
-            }
-            points.append(SimpleNamespace(score=similarity, payload=payload))
-        return points
-
-    async def document_dates(*, document_ids, **_):
-        return {document_id: dates[document_id] for document_id in document_ids}
+        return [DenseEmbedding(text=t, vector=vector_by_question[t].tolist()) for t in texts]
 
     settings = Settings(_env_file=None, enterprise_reranker_backend="stub", **overrides)
     silent = SimpleNamespace(**dict.fromkeys(("debug", "info"), lambda *a, **k: None))
     silent.warning = print
     retrieval.get_settings = lambda: settings
     retrieval.embed_texts = embed_texts
-    retrieval.search_dense_points = search_dense_points
-    retrieval._fetch_document_freshness_metadata = document_dates
     retrieval.logger = silent
 
     rankings = {}
@@ -283,33 +276,41 @@ async def application_rankings(
     return rankings
 
 
-async def rank_everything(name: str, *, with_reranker: bool):
+async def rank_everything(name: str, *, qdrant_url: str, with_reranker: bool):
     import pgserver
+    from app.config import Settings
+    from app.core import qdrant_client
     from sqlalchemy.ext.asyncio import create_async_engine
 
     documents, questions, labels = load_dataset(name)
     chunks = chunk_documents(name, documents)
     texts, asked = [chunk.text for _, _, chunk in chunks], list(questions.values())
     print(f"{name}: {len(documents)} documents, {len(chunks)} chunks, {len(asked)} questions")
-    default, real = hash_vectors(texts, asked), model_vectors(name, texts, asked)
+    real = model_vectors(name, texts, asked)
+
+    settings = Settings(
+        _env_file=None, qdrant_url=qdrant_url, qdrant_collection=f"benchmark_{uuid.uuid4().hex}"
+    )
+    qdrant_client.get_settings = lambda: settings
 
     url = pgserver.get_server(CACHE / "postgres").get_uri()
     engine = create_async_engine(url.replace("postgresql://", "postgresql+asyncpg://"))
     try:
+        index_vectors(chunks, real[0])
         await index_chunks(engine, chunks)
 
-        async def app(vectors, tier="standard", **overrides):
+        async def app(tier="standard", **overrides):
             return await application_rankings(
-                engine, chunks, questions, *vectors, tier=tier, **overrides
+                engine, questions, real[1], tier=tier, **overrides
             )
 
         systems = {
-            "app standard, default settings": await app(default),
-            "app standard, real embeddings": await app(real),
-            "app standard, real embeddings, hybrid": await app(real, retrieval_mode="hybrid"),
-            "app enterprise, real embeddings, no reranker": await app(real, tier="enterprise"),
+            "app standard, default settings": await app(),
+            "app standard, meaning only": await app(retrieval_mode="dense_only"),
+            "app enterprise, no reranker": await app(tier="enterprise"),
         }
     finally:
+        qdrant_client.get_qdrant_client().delete_collection(settings.qdrant_collection)
         await engine.dispose()
 
     dense = {
@@ -352,9 +353,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("datasets", nargs="+", choices=["scifact", "nfcorpus"])
     parser.add_argument("--rerank", action="store_true", help="adds about six minutes each")
+    parser.add_argument("--qdrant-url", default="http://localhost:6333")
     arguments = parser.parse_args()
     for name in arguments.datasets:
-        print_report(asyncio.run(rank_everything(name, with_reranker=arguments.rerank)))
+        results = rank_everything(
+            name, qdrant_url=arguments.qdrant_url, with_reranker=arguments.rerank
+        )
+        print_report(asyncio.run(results))
 
 
 if __name__ == "__main__":
