@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from dataclasses import dataclass
 from typing import Literal
@@ -62,6 +63,11 @@ async def embed_texts(
 
     settings = get_settings()
     dimensions = settings.dense_embedding_dimensions
+
+    if settings.embedding_backend == "local_bge_small_v1":
+        from app.core.local_embeddings import embed_texts_local
+
+        return await asyncio.to_thread(embed_texts_local, texts, purpose=purpose)
 
     if settings.embedding_backend == "gemini_v1":
         from app.core.gemini_embeddings import (
