@@ -64,3 +64,12 @@ async def test_model_failure_never_falls_back_to_hash_vectors(monkeypatch, model
     monkeypatch.setattr(local_embeddings, "_dense_model", fail)
     with pytest.raises(EmbeddingError, match="could not be used"):
         await embed_texts(["one"])
+
+
+def test_missing_keyword_encoder_is_reported(monkeypatch) -> None:
+    def fail():
+        raise OSError("download failed")
+
+    monkeypatch.setattr(local_embeddings, "_keyword_model", fail)
+    with pytest.raises(EmbeddingError, match="keyword encoder"):
+        local_embeddings.encode_keywords(["one"], purpose="query")

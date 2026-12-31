@@ -5,9 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import or_, select, text
+from qdrant_client.http.models import ScoredPoint
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,8 +18,13 @@ from app.core.reranker import RerankerError, resolve_retrieval_reranker
 from app.core.telemetry import get_logger
 from app.core.query_analysis import QueryPlan, build_query_plan
 from app.core.embeddings import EmbeddingError, embed_texts
+from app.core.local_embeddings import encode_keywords
 from app.models import DocumentChunkRecord, ExecutionTier
-from app.core.qdrant_client import VectorStoreError, search_dense_points
+from app.core.qdrant_client import (
+    VectorStoreError,
+    search_dense_points,
+    search_keyword_points,
+)
 from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
 
 
@@ -44,84 +51,71 @@ def _coerce_uuid(value: UUID | str) -> UUID:
     return value if isinstance(value, UUID) else UUID(str(value))
 
 
+def _hits_from_points(
+    points: list[ScoredPoint], *, source: Literal["sparse", "dense"]
+) -> list[RetrievedChunk]:
+    """Convert ordered Qdrant points into ranked retrieval hits."""
+
+    hits: list[RetrievedChunk] = []
+    for index, point in enumerate(points, start=1):
+        payload = point.payload or {}
+        hits.append(
+            RetrievedChunk(
+                chunk_id=str(payload["chunk_id"]),
+                tenant_id=_coerce_uuid(payload["tenant_id"]),
+                namespace_id=_coerce_uuid(payload["namespace_id"]),
+                document_id=_coerce_uuid(payload["document_id"]),
+                chunk_index=int(payload["chunk_index"]),
+                text=str(payload["text"]),
+                score=float(point.score),
+                rank=index,
+                source=source,
+                section_title=(
+                    str(payload["section_title"])
+                    if payload.get("section_title") is not None
+                    else None
+                ),
+                section_slug=(
+                    str(payload["section_slug"])
+                    if payload.get("section_slug") is not None
+                    else None
+                ),
+                chunk_role=str(payload.get("chunk_role") or "body"),
+                starts_with_heading=bool(payload.get("starts_with_heading", False)),
+                is_list_block=bool(payload.get("is_list_block", False)),
+            )
+        )
+    return hits
+
+
 async def sparse_retrieve_chunks(
     *,
-    session: AsyncSession,
     tenant_id: UUID,
     namespace_id: UUID,
     query_text: str,
     limit: int | None = None,
 ) -> list[RetrievedChunk]:
-    """Retrieve lexical candidates from PostgreSQL full-text search."""
+    """Retrieve keyword candidates, ranked by BM25, from Qdrant."""
 
     candidate_limit = limit or get_settings().retrieval_candidate_limit
-    statement = text(
-        """
-        select
-            chunk_id,
-            tenant_id,
-            namespace_id,
-            doc_id,
-            chunk_index,
-            chunk_text,
-            section_title,
-            section_slug,
-            chunk_role,
-            starts_with_heading,
-            is_list_block,
-            ts_rank_cd(search_vector, websearch_to_tsquery('english', :query_text)) as score
-        from document_chunks
-        where tenant_id = :tenant_id
-          and namespace_id = :namespace_id
-          and search_vector @@ websearch_to_tsquery('english', :query_text)
-        order by score desc, chunk_index asc
-        limit :limit
-        """
-    )
-
     try:
-        result = await session.execute(
-            statement,
-            {
-                "tenant_id": tenant_id,
-                "namespace_id": namespace_id,
-                "query_text": query_text,
-                "limit": candidate_limit,
-            },
+        keywords = (
+            await asyncio.to_thread(encode_keywords, [query_text], purpose="query")
+        )[0]
+        if not keywords.indices:
+            return []  # The question has only common words, such as "what is it".
+        points = await asyncio.to_thread(
+            search_keyword_points,
+            query_vector=keywords,
+            tenant_id=tenant_id,
+            namespace_id=namespace_id,
+            limit=candidate_limit,
         )
-    except SQLAlchemyError as exc:
-        raise RetrievalError("Sparse retrieval query failed.") from exc
-
-    rows = result.mappings().all()
-    hits: list[RetrievedChunk] = []
-    for index, row in enumerate(rows, start=1):
-        hits.append(
-            RetrievedChunk(
-                chunk_id=str(row["chunk_id"]),
-                tenant_id=_coerce_uuid(row["tenant_id"]),
-                namespace_id=_coerce_uuid(row["namespace_id"]),
-                document_id=_coerce_uuid(row["doc_id"]),
-                chunk_index=int(row["chunk_index"]),
-                text=str(row["chunk_text"]),
-                score=float(row["score"]),
-                rank=index,
-                source="sparse",
-                section_title=(
-                    str(row["section_title"])
-                    if row.get("section_title") is not None
-                    else None
-                ),
-                section_slug=(
-                    str(row["section_slug"])
-                    if row.get("section_slug") is not None
-                    else None
-                ),
-                chunk_role=str(row.get("chunk_role") or "body"),
-                starts_with_heading=bool(row.get("starts_with_heading", False)),
-                is_list_block=bool(row.get("is_list_block", False)),
-            )
-        )
-    return hits
+    except EmbeddingError as exc:
+        raise RetrievalError("Keyword retrieval failed to encode the query.") from exc
+    except VectorStoreError as exc:
+        raise RetrievalError("Keyword retrieval query failed.") from exc
+    return _hits_from_points(points, source="sparse")
 
 
 async def dense_retrieve_chunks(
@@ -147,37 +141,7 @@ async def dense_retrieve_chunks(
         raise RetrievalError("Dense retrieval failed to embed the query.") from exc
     except VectorStoreError as exc:
         raise RetrievalError("Dense retrieval query failed.") from exc
-
-    hits: list[RetrievedChunk] = []
-    for index, point in enumerate(points, start=1):
-        payload = point.payload or {}
-        hits.append(
-            RetrievedChunk(
-                chunk_id=str(payload["chunk_id"]),
-                tenant_id=_coerce_uuid(payload["tenant_id"]),
-                namespace_id=_coerce_uuid(payload["namespace_id"]),
-                document_id=_coerce_uuid(payload["document_id"]),
-                chunk_index=int(payload["chunk_index"]),
-                text=str(payload["text"]),
-                score=float(point.score),
-                rank=index,
-                source="dense",
-                section_title=(
-                    str(payload["section_title"])
-                    if payload.get("section_title") is not None
-                    else None
-                ),
-                section_slug=(
-                    str(payload["section_slug"])
-                    if payload.get("section_slug") is not None
-                    else None
-                ),
-                chunk_role=str(payload.get("chunk_role") or "body"),
-                starts_with_heading=bool(payload.get("starts_with_heading", False)),
-                is_list_block=bool(payload.get("is_list_block", False)),
-            )
-        )
-    return hits
+    return _hits_from_points(points, source="dense")
 
 
 def _dedupe_retrieval_hits(hits: list[RetrievedChunk]) -> list[RetrievedChunk]:
@@ -474,7 +438,6 @@ async def retrieve_hybrid_candidates(
         if retrieval_mode == "hybrid":
             sparse_hits.extend(
                 await sparse_retrieve_chunks(
-                    session=session,
                     tenant_id=tenant_id,
                     namespace_id=namespace_id,
                     query_text=retrieval_query,

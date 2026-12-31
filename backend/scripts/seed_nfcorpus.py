@@ -17,7 +17,13 @@ from qdrant_client.http import models as qdrant_models
 
 from app.config import get_settings
 from app.core.embeddings import embed_texts
-from app.core.qdrant_client import get_qdrant_client, ensure_qdrant_collection
+from app.core.local_embeddings import encode_keywords
+from app.core.qdrant_client import (
+    DENSE_VECTOR,
+    KEYWORD_VECTOR,
+    ensure_qdrant_collection,
+    get_qdrant_client,
+)
 
 
 BENCHMARK_TENANT_ID = uuid.UUID("00000000-0000-0000-0000-000000000001")
@@ -118,6 +124,7 @@ async def seed_nfcorpus(
         texts_to_embed = raw_chunks
         try:
             embeddings = await embed_texts(texts_to_embed, purpose="document")
+            keywords = encode_keywords(texts_to_embed, purpose="document")
         except Exception as exc:
             print(f"  Warning: embedding failed for {doc_id}: {exc}")
             continue
@@ -127,7 +134,7 @@ async def seed_nfcorpus(
             all_points.append(
                 qdrant_models.PointStruct(
                     id=point_id,
-                    vector=embedding.vector,
+                    vector={DENSE_VECTOR: embedding.vector, KEYWORD_VECTOR: keywords[i]},
                     payload={
                         "tenant_id": str(BENCHMARK_TENANT_ID),
                         "namespace_id": str(BENCHMARK_NAMESPACE_ID),

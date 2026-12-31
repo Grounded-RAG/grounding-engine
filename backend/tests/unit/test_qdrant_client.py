@@ -5,12 +5,18 @@ from __future__ import annotations
 import uuid
 from types import SimpleNamespace
 
+import pytest
+from qdrant_client import QdrantClient
+from qdrant_client.http.models import Distance, PointStruct, SparseVector, VectorParams
+
 from app.core.qdrant_client import (
+    VectorStoreError,
     delete_dense_points_for_document,
     get_qdrant_client,
     ensure_qdrant_collection,
     reset_qdrant_client,
     search_dense_points,
+    search_keyword_points,
     upsert_dense_points,
 )
 
@@ -27,9 +33,17 @@ class FakeQdrantClient:
         assert collection_name == "grounded_chunks"
         return self.exists
 
-    def create_collection(self, *, collection_name: str, vectors_config: object) -> None:
+    def create_collection(
+        self, *, collection_name: str, vectors_config: object, sparse_vectors_config: object
+    ) -> None:
         self.created_collections.append((collection_name, vectors_config))
         self.exists = True
+
+    def get_collection(self, *, collection_name: str) -> object:
+        params = SimpleNamespace(
+            vectors=SimpleNamespace(size=16), sparse_vectors={"bm25": object()}
+        )
+        return SimpleNamespace(config=SimpleNamespace(params=params))
 
     def upsert(self, *, collection_name: str, points: list[object], wait: bool) -> None:
         self.upserts.append((collection_name, points, wait))
@@ -42,6 +56,7 @@ class FakeQdrantClient:
         *,
         collection_name: str,
         query: list[float],
+        using: str | None,
         query_filter: object,
         limit: int,
         with_payload: bool,
@@ -198,3 +213,59 @@ def test_get_qdrant_client_respects_compatibility_flag(monkeypatch) -> None:
     assert isinstance(client, FakeClient)
     assert captured["url"] == "http://localhost:6333/"
     assert captured["check_compatibility"] is False
+
+
+@pytest.fixture()
+def memory_client(monkeypatch) -> QdrantClient:
+    client = QdrantClient(":memory:")
+    monkeypatch.setattr("app.core.qdrant_client.get_qdrant_client", lambda: client)
+    return client
+
+
+@pytest.mark.parametrize("size", [2, 128])
+def test_collection_built_by_an_older_version_is_refused(memory_client, size: int) -> None:
+    """An index without keywords, or for another model, must not be written to."""
+
+    memory_client.create_collection(
+        "grounded_chunks", vectors_config=VectorParams(size=size, distance=Distance.COSINE)
+    )
+    with pytest.raises(VectorStoreError, match="scripts.reindex_documents"):
+        ensure_qdrant_collection(vector_size=2)
+
+
+def test_collection_created_here_is_accepted_again(memory_client) -> None:
+    ensure_qdrant_collection(vector_size=2)
+    ensure_qdrant_collection(vector_size=2)
+
+
+def test_keyword_search_prefers_the_passage_with_the_rare_word(memory_client) -> None:
+    """One rare word should count for more than one word that most passages contain."""
+
+    common, rare = 1, 2
+    tenant_id, namespace_id = uuid.uuid4(), uuid.uuid4()
+    passages = {"a": common, "b": common, "c": common, "d": rare}
+    upsert_dense_points(
+        vector_size=2,
+        points=[
+            PointStruct(
+                id=index,
+                vector={"": [1.0, 0.0], "bm25": SparseVector(indices=[word], values=[1.0])},
+                payload={
+                    "tenant_id": str(tenant_id),
+                    "namespace_id": str(namespace_id),
+                    "chunk_id": chunk_id,
+                },
+            )
+            for index, (chunk_id, word) in enumerate(passages.items())
+        ],
+    )
+
+    points = search_keyword_points(
+        query_vector=SparseVector(indices=[common, rare], values=[1.0, 1.0]),
+        tenant_id=tenant_id,
+        namespace_id=namespace_id,
+        limit=4,
+    )
+
+    assert points[0].payload["chunk_id"] == "d"
+    assert len(points) == 4

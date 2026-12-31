@@ -69,7 +69,7 @@ class Settings(BaseSettings):
     openai_embedding_model: str = "text-embedding-3-small"
     retrieval_candidate_limit: int = 8
     retrieval_overfetch_factor: int = 4
-    retrieval_mode: RetrievalMode = "dense_only"
+    retrieval_mode: RetrievalMode = "hybrid"
     rrf_smoothing_constant: int = 60
     evidence_package_limit: int = 8
     enterprise_enabled: bool = True

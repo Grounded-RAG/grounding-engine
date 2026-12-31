@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import uuid
 from dataclasses import dataclass
@@ -10,7 +11,10 @@ from qdrant_client.http import models as qdrant_models
 
 from app.config import get_settings
 from app.core.embeddings import DenseEmbedding, EmbeddingError, embed_texts
+from app.core.local_embeddings import encode_keywords
 from app.core.qdrant_client import (
+    DENSE_VECTOR,
+    KEYWORD_VECTOR,
     VectorStoreError,
     delete_dense_points_for_document,
     upsert_dense_points,
@@ -42,6 +46,7 @@ def _build_dense_point(
     context: IngestionJobContext,
     manifest: ChunkManifest,
     embedding: DenseEmbedding,
+    keywords: qdrant_models.SparseVector,
     chunk_index: int,
 ) -> qdrant_models.PointStruct:
     """Build one Qdrant point for a chunk embedding."""
@@ -49,7 +54,7 @@ def _build_dense_point(
     chunk = manifest.chunks[chunk_index]
     return qdrant_models.PointStruct(
         id=_dense_point_id(chunk.chunk_id),
-        vector=embedding.vector,
+        vector={DENSE_VECTOR: embedding.vector, KEYWORD_VECTOR: keywords},
         payload={
             "tenant_id": str(context.tenant_id),
             "namespace_id": str(context.namespace_id),
@@ -142,6 +147,11 @@ async def dense_index_document(
             ],
             purpose="document",
         )
+        keywords = await asyncio.to_thread(
+            encode_keywords,
+            [chunk.text for chunk in manifest.chunks],
+            purpose="document",
+        )
     except EmbeddingError as exc:
         raise IngestionProcessorError(
             "DENSE_EMBEDDING_FAILED",
@@ -154,6 +164,7 @@ async def dense_index_document(
             context=context,
             manifest=manifest,
             embedding=embedding,
+            keywords=keywords[chunk_index],
             chunk_index=chunk_index,
         )
         for chunk_index, embedding in enumerate(embeddings)
