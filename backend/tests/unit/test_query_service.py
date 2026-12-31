@@ -736,7 +736,6 @@ async def test_execute_standard_query_does_not_infer_a_tier_from_question_type(
                     "applied": False,
                     "backend": "disabled",
                 },
-                "freshness": {"applied": False, "reason": "not_requested"},
                 "top_fused_hits": [{"chunk_id": "chunk-1", "score": 0.95}],
             },
         )

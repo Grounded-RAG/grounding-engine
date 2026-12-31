@@ -24,7 +24,7 @@ The backend supports three execution tiers:
 | Tier | Backend Behavior |
 | --- | --- |
 | Standard | Fast baseline RAG with hybrid retrieval, citations, evidence packaging, and traces |
-| Enterprise | Stronger retrieval precision with reranking, freshness scoring, and richer evidence selection |
+| Enterprise | Stronger retrieval precision with reranking and richer evidence selection |
 | Critical | High-assurance verification with contradiction handling, corrective retry, and async runs |
 
 ## Architecture At A Glance

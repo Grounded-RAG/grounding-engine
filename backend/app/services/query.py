@@ -784,9 +784,6 @@ async def _run_one_corrective_attempt(
         query_text=query_request.query,
         query_plan=retry_plan,
         execution_tier=ExecutionTier.CRITICAL,
-        freshness_profile=getattr(
-            namespace, "freshness_profile", FreshnessProfile.BALANCED
-        ),
     )
     evidence_package = package_evidence(
         retrieval_bundle,
@@ -1381,9 +1378,6 @@ async def execute_standard_query(
                 query_text=query_request.query,
                 query_plan=query_plan,
                 execution_tier=routing_decision.effective_tier,
-                freshness_profile=getattr(
-                    namespace, "freshness_profile", FreshnessProfile.BALANCED
-                ),
             )
             _retrieval_error = False
             break
