@@ -348,7 +348,6 @@ Each dataset should define policy such as:
 - sensitivity
 - freshness profile
 - minimum required tier
-- whether external fallback is allowed
 
 ### Agent sets the default behavior
 

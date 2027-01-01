@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
 from app.core.query_analysis import build_query_plan
 from app.pipeline.contracts import EvidenceItem, EvidencePackage, RetrievedChunk
-from app.services import external_fallback, query, retrieval
+from app.services import query, retrieval
 
 QUESTION = "What is Nora Zanzibar's salary?"
 DOCUMENT_TEXT = "Nora Zanzibar earns 91000 per year."
@@ -101,27 +100,3 @@ async def test_retrieval_log_omits_question_and_document_text(monkeypatch) -> No
     )
 
     _assert_logged_without_content(logger, "retrieval_results")
-
-
-@pytest.mark.asyncio
-async def test_external_fallback_failure_log_omits_the_question(monkeypatch) -> None:
-    logger = _RecordingLogger()
-    monkeypatch.setattr(external_fallback, "logger", logger)
-    monkeypatch.setattr(
-        external_fallback,
-        "resolve_external_fallback_policy",
-        lambda **_: SimpleNamespace(allowed=True, reason="allowed", source_provider="ddgs"),
-    )
-
-    async def failing_fetch(_: str) -> list[str]:
-        raise external_fallback._FetchError(f"Timeout for https://ddgs.test/?q={QUESTION}")
-
-    monkeypatch.setattr(external_fallback, "_fetch_duckduckgo_snippets", failing_fetch)
-
-    await external_fallback.run_allowlisted_external_fallback(
-        namespace=SimpleNamespace(),
-        degraded_response=SimpleNamespace(),
-        query_text=QUESTION,
-    )
-
-    _assert_logged_without_content(logger, "external_fallback_ddgs_failed")

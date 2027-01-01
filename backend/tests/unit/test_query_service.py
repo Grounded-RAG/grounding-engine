@@ -1566,7 +1566,7 @@ async def test_critical_retry_does_not_relabel_a_source_preview_as_grounded(
 async def test_execute_standard_query_persists_critical_policy_metadata(
     monkeypatch,
 ) -> None:
-    """Critical traces should persist policy visibility for external and internal recovery."""
+    """Critical traces should persist policy visibility for internal recovery."""
     monkeypatch.setattr(
         "app.services.query.generate_answer_from_evidence", _echo_source_draft
     )
@@ -1607,18 +1607,6 @@ async def test_execute_standard_query_persists_critical_policy_metadata(
     )
 
     trace = session.added[0]
-    assert (
-        trace.verifier_result["evidence_debug"]["critical_policy"]["external_fallback"][
-            "allowed"
-        ]
-        is True
-    )
-    assert (
-        trace.verifier_result["evidence_debug"]["critical_policy"]["external_fallback"][
-            "reason"
-        ]
-        == "allowlisted_policy_enabled"
-    )
     assert (
         trace.verifier_result["evidence_debug"]["critical_policy"][
             "internal_model_retrieval"
@@ -1892,3 +1880,62 @@ async def _echo_source_draft(**kwargs):
         {item.chunk_id: item.text},
         "fixture",
     )
+
+
+@pytest.mark.asyncio()
+async def test_weak_critical_answer_never_sends_the_question_outside(
+    monkeypatch,
+) -> None:
+    """Even a dataset saved with the old web setting must stay inside the app."""
+    from app.pipeline.contracts import GroundedAnswerDraft
+
+    tenant_context = _tenant_context()
+    namespace_id = uuid.uuid4()
+    namespace = type(
+        "NamespaceStub",
+        (),
+        {"min_execution_tier": ExecutionTier.STANDARD, "allow_web_fallback": True},
+    )()
+    session = FakeAsyncSession(namespace=namespace)
+    outside_calls: list[object] = []
+
+    def record_outside_call(*args, **kwargs):
+        outside_calls.append(args)
+        raise RuntimeError("no network in tests")
+
+    async def fake_retrieve_hybrid_candidates(**kwargs):
+        return _retrieval_bundle(tenant_context.tenant_id, namespace_id)
+
+    async def unsupported_answer(*, evidence_package, **kwargs):
+        item = evidence_package.items[0]
+        return GroundedAnswerDraft(
+            "Quarterly revenue doubled in Lagos [E001].",
+            [item.chunk_id],
+            {item.chunk_id: item.text},
+            "fixture",
+        )
+
+    monkeypatch.setattr("httpx.AsyncClient", record_outside_call)
+    monkeypatch.setattr(
+        "app.services.query.retrieve_hybrid_candidates",
+        fake_retrieve_hybrid_candidates,
+    )
+    monkeypatch.setattr(
+        "app.services.query.generate_answer_from_evidence", unsupported_answer
+    )
+    monkeypatch.setattr(
+        "app.services.query.get_settings",
+        lambda: _settings(enterprise_enabled=True, critical_enabled=True),
+    )
+
+    result = await execute_standard_query(
+        session=session,
+        tenant_context=tenant_context,
+        query_request=QueryRequest(
+            namespace_id=namespace_id, query="What is our offer to Acme?"
+        ),
+        selected_mode=UserFacingMode.VERIFIED,
+    )
+
+    assert result.response.verification_status == "degraded"
+    assert outside_calls == []

@@ -193,7 +193,6 @@ class TestDatasetResponseContract:
             "sensitivity_level": SensitivityLevel.INTERNAL,
             "freshness_profile": FreshnessProfile.BALANCED,
             "min_execution_tier": ExecutionTier.STANDARD,
-            "allow_web_fallback": False,
             "allow_internal_model_retrieval": False,
             "created_at": _now(),
         }
@@ -202,13 +201,12 @@ class TestDatasetResponseContract:
     def test_valid_dataset(self):
         d = DatasetResponse(**self._valid())
         assert d.name == "Policy Library"
-        assert d.allow_web_fallback is False
 
     def test_all_required_fields_present(self):
         d = DatasetResponse(**self._valid())
         for field in (
             "dataset_id", "name", "domain", "sensitivity_level",
-            "freshness_profile", "min_execution_tier", "allow_web_fallback",
+            "freshness_profile", "min_execution_tier",
             "allow_internal_model_retrieval", "created_at",
         ):
             assert hasattr(d, field), f"Missing required field: {field}"

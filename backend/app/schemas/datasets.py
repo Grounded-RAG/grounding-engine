@@ -25,7 +25,6 @@ class DatasetCreateRequest(BaseModel):
     sensitivity_level: SensitivityLevel = SensitivityLevel.INTERNAL
     freshness_profile: FreshnessProfile = FreshnessProfile.BALANCED
     min_execution_tier: ExecutionTier = ExecutionTier.STANDARD
-    allow_web_fallback: bool = False
     allow_internal_model_retrieval: bool = False
 
 
@@ -38,7 +37,6 @@ class DatasetUpdateRequest(BaseModel):
     sensitivity_level: SensitivityLevel | None = None
     freshness_profile: FreshnessProfile | None = None
     min_execution_tier: ExecutionTier | None = None
-    allow_web_fallback: bool | None = None
     allow_internal_model_retrieval: bool | None = None
 
 
@@ -52,7 +50,6 @@ class DatasetResponse(BaseModel):
     sensitivity_level: SensitivityLevel
     freshness_profile: FreshnessProfile
     min_execution_tier: ExecutionTier
-    allow_web_fallback: bool
     allow_internal_model_retrieval: bool
     created_at: datetime
 

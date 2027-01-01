@@ -47,7 +47,6 @@ def _build_dataset_response(dataset) -> DatasetResponse:
         sensitivity_level=dataset.sensitivity_level,
         freshness_profile=dataset.freshness_profile,
         min_execution_tier=dataset.min_execution_tier,
-        allow_web_fallback=dataset.allow_web_fallback,
         allow_internal_model_retrieval=dataset.allow_internal_model_retrieval,
         created_at=dataset.created_at,
     )
