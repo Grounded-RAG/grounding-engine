@@ -1,0 +1,5 @@
+fastembed==0.10.0
+numpy>=2.0,<3.0
+pgserver==0.1.4
+PyStemmer>=2.2,<4.0
+rank-bm25==0.2.2

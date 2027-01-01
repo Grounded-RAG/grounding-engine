@@ -15,7 +15,9 @@ BACKEND_ROOT = Path(__file__).resolve().parents[1]
 AppEnv = Literal["development", "test", "staging", "production"]
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 GeneratorBackend = Literal["local_grounded_v1", "gemini_v1", "openai_compatible_v1"]
-EmbeddingBackend = Literal["local_hash_v1", "gemini_v1", "openai_compatible_v1"]
+EmbeddingBackend = Literal[
+    "local_bge_small_v1", "local_hash_v1", "gemini_v1", "openai_compatible_v1"
+]
 RerankerBackend = Literal["disabled", "stub", "gemini_v1"]
 RetrievalMode = Literal["hybrid", "dense_only"]
 
@@ -61,13 +63,13 @@ class Settings(BaseSettings):
     qdrant_url: AnyHttpUrl = "http://localhost:6333"
     qdrant_collection: str = "grounded_chunks"
     qdrant_check_compatibility: bool = False
-    embedding_backend: EmbeddingBackend = "local_hash_v1"
+    embedding_backend: EmbeddingBackend = "local_bge_small_v1"
     embedding_provider_fallback_enabled: bool = False
-    dense_embedding_dimensions: int = 128
+    dense_embedding_dimensions: int = 384
     openai_embedding_model: str = "text-embedding-3-small"
     retrieval_candidate_limit: int = 8
     retrieval_overfetch_factor: int = 4
-    retrieval_mode: RetrievalMode = "dense_only"
+    retrieval_mode: RetrievalMode = "hybrid"
     rrf_smoothing_constant: int = 60
     evidence_package_limit: int = 8
     enterprise_enabled: bool = True
@@ -76,7 +78,6 @@ class Settings(BaseSettings):
     enterprise_reranker_enabled: bool = True
     enterprise_reranker_backend: RerankerBackend = "gemini_v1"
     enterprise_reranker_candidate_limit: int = 24
-    enterprise_temporal_scoring_enabled: bool = True
     critical_enabled: bool = False
     api_key_salt: str = "replace-in-local-env"
     resend_api_key: str = ""

@@ -1,4 +1,4 @@
-"""Qdrant client helpers for dense chunk indexing."""
+"""Qdrant client helpers for chunk vectors and keyword weights."""
 
 from __future__ import annotations
 
@@ -9,6 +9,10 @@ from qdrant_client import QdrantClient
 from qdrant_client.http import models as qdrant_models
 
 from app.config import get_settings
+
+
+DENSE_VECTOR = ""  # Qdrant's name for a collection's unnamed vector.
+KEYWORD_VECTOR = "bm25"
 
 
 class VectorStoreError(RuntimeError):
@@ -42,12 +46,13 @@ def ping_qdrant() -> bool:
 
 
 def ensure_qdrant_collection(*, vector_size: int) -> None:
-    """Create the configured Qdrant collection if it does not exist."""
+    """Create the configured collection, or check that the existing one can be used."""
 
     client = get_qdrant_client()
     collection_name = get_settings().qdrant_collection
     try:
         if client.collection_exists(collection_name=collection_name):
+            _check_collection_layout(client, collection_name, vector_size)
             return
         client.create_collection(
             collection_name=collection_name,
@@ -55,9 +60,32 @@ def ensure_qdrant_collection(*, vector_size: int) -> None:
                 size=vector_size,
                 distance=qdrant_models.Distance.COSINE,
             ),
+            sparse_vectors_config={
+                KEYWORD_VECTOR: qdrant_models.SparseVectorParams(
+                    modifier=qdrant_models.Modifier.IDF
+                )
+            },
         )
+    except VectorStoreError:
+        raise
     except Exception as exc:  # pragma: no cover - defensive wrapper for client errors
         raise VectorStoreError("Failed to ensure Qdrant collection exists.") from exc
+
+
+def _check_collection_layout(
+    client: QdrantClient, collection_name: str, vector_size: int
+) -> None:
+    """Refuse a collection built for another embedding model or without keywords."""
+
+    params = client.get_collection(collection_name=collection_name).config.params
+    if (
+        params.vectors.size != vector_size
+        or KEYWORD_VECTOR not in (params.sparse_vectors or {})
+    ):
+        raise VectorStoreError(
+            f"Qdrant collection '{collection_name}' was built with different search "
+            "settings. Run 'python -m scripts.reindex_documents' to rebuild it."
+        )
 
 
 def upsert_dense_points(
@@ -121,6 +149,41 @@ def search_dense_points(
 ) -> list[qdrant_models.ScoredPoint]:
     """Search dense chunk vectors scoped to one tenant namespace."""
 
+    return _search_points(
+        query=query_vector,
+        using=None,
+        tenant_id=tenant_id,
+        namespace_id=namespace_id,
+        limit=limit,
+    )
+
+
+def search_keyword_points(
+    *,
+    query_vector: qdrant_models.SparseVector,
+    tenant_id: UUID,
+    namespace_id: UUID,
+    limit: int,
+) -> list[qdrant_models.ScoredPoint]:
+    """Rank chunks by BM25, scoped to one tenant namespace."""
+
+    return _search_points(
+        query=query_vector,
+        using=KEYWORD_VECTOR,
+        tenant_id=tenant_id,
+        namespace_id=namespace_id,
+        limit=limit,
+    )
+
+
+def _search_points(
+    *,
+    query: list[float] | qdrant_models.SparseVector,
+    using: str | None,
+    tenant_id: UUID,
+    namespace_id: UUID,
+    limit: int,
+) -> list[qdrant_models.ScoredPoint]:
     client = get_qdrant_client()
     collection_name = get_settings().qdrant_collection
     query_filter = qdrant_models.Filter(
@@ -138,7 +201,8 @@ def search_dense_points(
     try:
         response = client.query_points(
             collection_name=collection_name,
-            query=query_vector,
+            query=query,
+            using=using,
             query_filter=query_filter,
             limit=limit,
             with_payload=True,
@@ -146,4 +210,6 @@ def search_dense_points(
         )
         return list(response.points)
     except Exception as exc:  # pragma: no cover - defensive wrapper for client errors
-        raise VectorStoreError("Failed to search dense points in Qdrant.") from exc
+        raise VectorStoreError(
+            f"Failed to search {using or 'dense'} points in Qdrant."
+        ) from exc

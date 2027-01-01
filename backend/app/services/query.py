@@ -121,25 +121,20 @@ def _log_query_identification(*, query_plan: QueryPlan) -> None:
     profile = query_plan.profile
     logger.info(
         "query_identified",
-        query_text=query_plan.raw_query_text,
-        resolved_query_text=query_plan.resolved_query_text,
         query_kind=profile.query_kind,
         answer_mode=final_answer_mode(profile),
-        terms=sorted(profile.terms)[:12],
         attribute_terms=sorted(profile.attribute_terms),
         semantic_tags=sorted(profile.semantic_tags),
         context_terms=sorted(profile.context_terms),
-        retrieval_queries=list(query_plan.retrieval_queries),
         used_conversation_context=query_plan.used_conversation_context,
     )
 
 
-def _log_selected_evidence(*, query_text: str, evidence_package) -> None:
+def _log_selected_evidence(*, evidence_package) -> None:
     """Log the final evidence package handed to generation."""
 
     logger.debug(
         "evidence_package_selected",
-        query_text=query_text,
         selected_count=len(evidence_package.items),
         selected_evidence=[
             {
@@ -149,10 +144,7 @@ def _log_selected_evidence(*, query_text: str, evidence_package) -> None:
                 "chunk_index": item.chunk_index,
                 "score": item.score,
                 "sources": list(item.sources),
-                "section_title": item.section_title,
-                "section_slug": item.section_slug,
                 "chunk_role": item.chunk_role,
-                "text_preview": item.text[:220],
             }
             for item in evidence_package.items
         ],
@@ -784,9 +776,6 @@ async def _run_one_corrective_attempt(
         query_text=query_request.query,
         query_plan=retry_plan,
         execution_tier=ExecutionTier.CRITICAL,
-        freshness_profile=getattr(
-            namespace, "freshness_profile", FreshnessProfile.BALANCED
-        ),
     )
     evidence_package = package_evidence(
         retrieval_bundle,
@@ -1381,16 +1370,13 @@ async def execute_standard_query(
                 query_text=query_request.query,
                 query_plan=query_plan,
                 execution_tier=routing_decision.effective_tier,
-                freshness_profile=getattr(
-                    namespace, "freshness_profile", FreshnessProfile.BALANCED
-                ),
             )
             _retrieval_error = False
             break
         except RetrievalError:
             _retrieval_error = True
             if _attempt == 0:
-                logger.warning("retrieval_failed_retrying", query=query_request.query)
+                logger.warning("retrieval_failed_retrying")
                 await asyncio.sleep(0.4)
 
     if _retrieval_error:
@@ -1477,7 +1463,6 @@ async def execute_standard_query(
         execution_tier=routing_decision.effective_tier,
     )
     _log_selected_evidence(
-        query_text=query_plan.resolved_query_text,
         evidence_package=evidence_package,
     )
     evidence_ms = int((time.perf_counter() - evidence_started) * 1000)

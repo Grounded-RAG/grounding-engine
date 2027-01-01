@@ -5,10 +5,11 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Iterable
 from dataclasses import dataclass, replace
-from datetime import datetime
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import or_, select, text
+from qdrant_client.http.models import ScoredPoint
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,8 +18,13 @@ from app.core.reranker import RerankerError, resolve_retrieval_reranker
 from app.core.telemetry import get_logger
 from app.core.query_analysis import QueryPlan, build_query_plan
 from app.core.embeddings import EmbeddingError, embed_texts
-from app.models import Document, DocumentChunkRecord, ExecutionTier, FreshnessProfile
-from app.core.qdrant_client import VectorStoreError, search_dense_points
+from app.core.local_embeddings import encode_keywords
+from app.models import DocumentChunkRecord, ExecutionTier
+from app.core.qdrant_client import (
+    VectorStoreError,
+    search_dense_points,
+    search_keyword_points,
+)
 from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
 
 
@@ -45,219 +51,71 @@ def _coerce_uuid(value: UUID | str) -> UUID:
     return value if isinstance(value, UUID) else UUID(str(value))
 
 
-def _freshness_boost_weight(freshness_profile: FreshnessProfile) -> float:
-    """Return one small score weight for the namespace freshness profile."""
+def _hits_from_points(
+    points: list[ScoredPoint], *, source: Literal["sparse", "dense"]
+) -> list[RetrievedChunk]:
+    """Convert ordered Qdrant points into ranked retrieval hits."""
 
-    if freshness_profile is FreshnessProfile.AGGRESSIVE:
-        return 0.7
-    if freshness_profile is FreshnessProfile.BALANCED:
-        return 0.4
-    return 0.15
-
-
-async def _fetch_document_freshness_metadata(
-    *,
-    session: AsyncSession,
-    tenant_id: UUID,
-    namespace_id: UUID,
-    document_ids: set[UUID],
-) -> dict[UUID, datetime]:
-    """Load effective freshness timestamps for the candidate documents."""
-
-    if not document_ids:
-        return {}
-
-    statement = select(
-        Document.doc_id,
-        Document.published_at,
-        Document.created_at,
-    ).where(
-        Document.tenant_id == tenant_id,
-        Document.namespace_id == namespace_id,
-        Document.doc_id.in_(sorted(document_ids, key=str)),
-    )
-
-    try:
-        result = await session.execute(statement)
-    except SQLAlchemyError as exc:
-        raise RetrievalError("Freshness metadata lookup failed.") from exc
-
-    rows = result.all() if hasattr(result, "all") else list(result)
-    metadata: dict[UUID, datetime] = {}
-    for row in rows:
-        if isinstance(row, dict):
-            document_id = _coerce_uuid(row["doc_id"])
-            published_at = row.get("published_at")
-            created_at = row.get("created_at")
-        else:
-            document_id = _coerce_uuid(getattr(row, "doc_id"))
-            published_at = getattr(row, "published_at", None)
-            created_at = getattr(row, "created_at", None)
-        effective_timestamp = published_at or created_at
-        if isinstance(effective_timestamp, datetime):
-            metadata[document_id] = effective_timestamp
-    return metadata
-
-
-async def _apply_enterprise_freshness_scoring(
-    fused_hits: list[FusedRetrievedChunk],
-    *,
-    session: AsyncSession,
-    tenant_id: UUID,
-    namespace_id: UUID,
-    query_plan: QueryPlan,
-    execution_tier: ExecutionTier,
-    freshness_profile: FreshnessProfile,
-) -> list[FusedRetrievedChunk]:
-    """Apply the namespace freshness policy uniformly, without question keywords."""
-
-    settings = get_settings()
-    if (
-        execution_tier is not ExecutionTier.ENTERPRISE
-        or not getattr(settings, "enterprise_temporal_scoring_enabled", True)
-        or not fused_hits
-    ):
-        return fused_hits, {
-            "applied": False,
-            "reason": "not_requested",
-            "freshness_profile": freshness_profile.value,
-        }
-
-    freshness_by_document = await _fetch_document_freshness_metadata(
-        session=session,
-        tenant_id=tenant_id,
-        namespace_id=namespace_id,
-        document_ids={hit.document_id for hit in fused_hits},
-    )
-    if len(freshness_by_document) < 2:
-        return fused_hits, {
-            "applied": False,
-            "reason": "insufficient_document_metadata",
-            "freshness_profile": freshness_profile.value,
-        }
-
-    timestamps = [value.timestamp() for value in freshness_by_document.values()]
-    oldest_timestamp = min(timestamps)
-    newest_timestamp = max(timestamps)
-    if newest_timestamp <= oldest_timestamp:
-        return fused_hits, {
-            "applied": False,
-            "reason": "no_temporal_separation",
-            "freshness_profile": freshness_profile.value,
-        }
-
-    boost_weight = _freshness_boost_weight(freshness_profile)
-    rescored_hits: list[FusedRetrievedChunk] = []
-    for hit in fused_hits:
-        freshness_timestamp = freshness_by_document.get(hit.document_id)
-        if freshness_timestamp is None:
-            rescored_hits.append(hit)
-            continue
-        freshness_ratio = (freshness_timestamp.timestamp() - oldest_timestamp) / (
-            newest_timestamp - oldest_timestamp
-        )
-        rescored_hits.append(
-            replace(
-                hit,
-                fused_score=hit.fused_score + freshness_ratio * boost_weight,
+    hits: list[RetrievedChunk] = []
+    for index, point in enumerate(points, start=1):
+        payload = point.payload or {}
+        hits.append(
+            RetrievedChunk(
+                chunk_id=str(payload["chunk_id"]),
+                tenant_id=_coerce_uuid(payload["tenant_id"]),
+                namespace_id=_coerce_uuid(payload["namespace_id"]),
+                document_id=_coerce_uuid(payload["document_id"]),
+                chunk_index=int(payload["chunk_index"]),
+                text=str(payload["text"]),
+                score=float(point.score),
+                rank=index,
+                source=source,
+                section_title=(
+                    str(payload["section_title"])
+                    if payload.get("section_title") is not None
+                    else None
+                ),
+                section_slug=(
+                    str(payload["section_slug"])
+                    if payload.get("section_slug") is not None
+                    else None
+                ),
+                chunk_role=str(payload.get("chunk_role") or "body"),
+                starts_with_heading=bool(payload.get("starts_with_heading", False)),
+                is_list_block=bool(payload.get("is_list_block", False)),
             )
         )
-
-    logger.info(
-        "enterprise_freshness_scoring_applied",
-        freshness_profile=freshness_profile.value,
-        boosted_documents=len(freshness_by_document),
-    )
-    rescored = sorted(
-        rescored_hits,
-        key=lambda hit: (-hit.fused_score, hit.chunk_index, hit.chunk_id),
-    )
-    return rescored, {
-        "applied": True,
-        "freshness_profile": freshness_profile.value,
-        "boosted_documents": len(freshness_by_document),
-        "top_chunk_ids": [hit.chunk_id for hit in rescored[:3]],
-    }
+    return hits
 
 
 async def sparse_retrieve_chunks(
     *,
-    session: AsyncSession,
     tenant_id: UUID,
     namespace_id: UUID,
     query_text: str,
     limit: int | None = None,
 ) -> list[RetrievedChunk]:
-    """Retrieve lexical candidates from PostgreSQL full-text search."""
+    """Retrieve keyword candidates, ranked by BM25, from Qdrant."""
 
     candidate_limit = limit or get_settings().retrieval_candidate_limit
-    statement = text(
-        """
-        select
-            chunk_id,
-            tenant_id,
-            namespace_id,
-            doc_id,
-            chunk_index,
-            chunk_text,
-            section_title,
-            section_slug,
-            chunk_role,
-            starts_with_heading,
-            is_list_block,
-            ts_rank_cd(search_vector, websearch_to_tsquery('english', :query_text)) as score
-        from document_chunks
-        where tenant_id = :tenant_id
-          and namespace_id = :namespace_id
-          and search_vector @@ websearch_to_tsquery('english', :query_text)
-        order by score desc, chunk_index asc
-        limit :limit
-        """
-    )
-
     try:
-        result = await session.execute(
-            statement,
-            {
-                "tenant_id": tenant_id,
-                "namespace_id": namespace_id,
-                "query_text": query_text,
-                "limit": candidate_limit,
-            },
+        keywords = (
+            await asyncio.to_thread(encode_keywords, [query_text], purpose="query")
+        )[0]
+        if not keywords.indices:
+            return []  # The question has only common words, such as "what is it".
+        points = await asyncio.to_thread(
+            search_keyword_points,
+            query_vector=keywords,
+            tenant_id=tenant_id,
+            namespace_id=namespace_id,
+            limit=candidate_limit,
         )
-    except SQLAlchemyError as exc:
-        raise RetrievalError("Sparse retrieval query failed.") from exc
-
-    rows = result.mappings().all()
-    hits: list[RetrievedChunk] = []
-    for index, row in enumerate(rows, start=1):
-        hits.append(
-            RetrievedChunk(
-                chunk_id=str(row["chunk_id"]),
-                tenant_id=_coerce_uuid(row["tenant_id"]),
-                namespace_id=_coerce_uuid(row["namespace_id"]),
-                document_id=_coerce_uuid(row["doc_id"]),
-                chunk_index=int(row["chunk_index"]),
-                text=str(row["chunk_text"]),
-                score=float(row["score"]),
-                rank=index,
-                source="sparse",
-                section_title=(
-                    str(row["section_title"])
-                    if row.get("section_title") is not None
-                    else None
-                ),
-                section_slug=(
-                    str(row["section_slug"])
-                    if row.get("section_slug") is not None
-                    else None
-                ),
-                chunk_role=str(row.get("chunk_role") or "body"),
-                starts_with_heading=bool(row.get("starts_with_heading", False)),
-                is_list_block=bool(row.get("is_list_block", False)),
-            )
-        )
-    return hits
+    except EmbeddingError as exc:
+        raise RetrievalError("Keyword retrieval failed to encode the query.") from exc
+    except VectorStoreError as exc:
+        raise RetrievalError("Keyword retrieval query failed.") from exc
+    return _hits_from_points(points, source="sparse")
 
 
 async def dense_retrieve_chunks(
@@ -283,37 +141,7 @@ async def dense_retrieve_chunks(
         raise RetrievalError("Dense retrieval failed to embed the query.") from exc
     except VectorStoreError as exc:
         raise RetrievalError("Dense retrieval query failed.") from exc
-
-    hits: list[RetrievedChunk] = []
-    for index, point in enumerate(points, start=1):
-        payload = point.payload or {}
-        hits.append(
-            RetrievedChunk(
-                chunk_id=str(payload["chunk_id"]),
-                tenant_id=_coerce_uuid(payload["tenant_id"]),
-                namespace_id=_coerce_uuid(payload["namespace_id"]),
-                document_id=_coerce_uuid(payload["document_id"]),
-                chunk_index=int(payload["chunk_index"]),
-                text=str(payload["text"]),
-                score=float(point.score),
-                rank=index,
-                source="dense",
-                section_title=(
-                    str(payload["section_title"])
-                    if payload.get("section_title") is not None
-                    else None
-                ),
-                section_slug=(
-                    str(payload["section_slug"])
-                    if payload.get("section_slug") is not None
-                    else None
-                ),
-                chunk_role=str(payload.get("chunk_role") or "body"),
-                starts_with_heading=bool(payload.get("starts_with_heading", False)),
-                is_list_block=bool(payload.get("is_list_block", False)),
-            )
-        )
-    return hits
+    return _hits_from_points(points, source="dense")
 
 
 def _dedupe_retrieval_hits(hits: list[RetrievedChunk]) -> list[RetrievedChunk]:
@@ -592,7 +420,6 @@ async def retrieve_hybrid_candidates(
     query_plan: QueryPlan | None = None,
     limit: int | None = None,
     execution_tier: ExecutionTier = ExecutionTier.STANDARD,
-    freshness_profile: FreshnessProfile = FreshnessProfile.BALANCED,
 ) -> RetrievalBundle:
     """Run configured retrieval paths, then shape candidates into fused-hit form."""
 
@@ -611,7 +438,6 @@ async def retrieve_hybrid_candidates(
         if retrieval_mode == "hybrid":
             sparse_hits.extend(
                 await sparse_retrieve_chunks(
-                    session=session,
                     tenant_id=tenant_id,
                     namespace_id=namespace_id,
                     query_text=retrieval_query,
@@ -635,7 +461,6 @@ async def retrieve_hybrid_candidates(
     )
     logger.debug(
         "retrieval_results",
-        query_text=query_text,
         retrieval_mode=retrieval_mode,
         sparse_count=len(sparse_hits),
         dense_count=len(dense_hits),
@@ -645,7 +470,6 @@ async def retrieve_hybrid_candidates(
                 "chunk_id": hit.chunk_id,
                 "rank": index,
                 "score": hit.fused_score,
-                "text_preview": hit.text[:200],
             }
             for index, hit in enumerate(fused_hits[:5], start=1)
         ],
@@ -668,15 +492,6 @@ async def retrieve_hybrid_candidates(
             hit.chunk_id,
         ),
     )[: max(final_limit, settings.enterprise_reranker_candidate_limit)]
-    fused_hits, freshness_debug = await _apply_enterprise_freshness_scoring(
-        fused_hits,
-        session=session,
-        tenant_id=tenant_id,
-        namespace_id=namespace_id,
-        query_plan=plan,
-        execution_tier=execution_tier,
-        freshness_profile=freshness_profile,
-    )
     fused_hits, reranker_debug = await _apply_enterprise_reranker(
         fused_hits,
         execution_tier=execution_tier,
@@ -690,7 +505,6 @@ async def retrieve_hybrid_candidates(
         debug={
             "execution_tier": execution_tier.value,
             "retrieval_queries": list(plan.retrieval_queries),
-            "freshness": freshness_debug,
             "reranker": reranker_debug,
             "top_fused_hits": [
                 {

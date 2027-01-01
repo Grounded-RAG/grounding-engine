@@ -138,8 +138,8 @@ async def run_allowlisted_external_fallback(
         except _FetchError as exc:
             logger.warning(
                 "external_fallback_ddgs_failed",
-                reason=str(exc),
-                query_preview=query_text[:80],
+                # The HTTP error message contains the request URL, and so the question.
+                error_type=type(exc.__cause__ or exc).__name__,
             )
             return ExternalFallbackResult(
                 attempted=True,

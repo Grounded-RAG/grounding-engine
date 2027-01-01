@@ -2,30 +2,16 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
-from types import SimpleNamespace
 import uuid
 
-import pytest
-
 from app.core.query_analysis import (
-    QueryPlan,
-    QueryProfile,
     build_query_plan,
     refine_query_plan_for_execution_tier,
 )
-from app.models import ExecutionTier, FreshnessProfile
-from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
+from app.models import ExecutionTier
+from app.pipeline.contracts import FusedRetrievedChunk
 from app.services.evidence import package_evidence
-from app.services.retrieval import RetrievalBundle, retrieve_hybrid_candidates
-
-
-class FakeAsyncSession:
-    """Minimal async session placeholder for retrieval tests."""
-
-    async def execute(self, statement, params=None):
-        del statement, params
-        return SimpleNamespace(all=lambda: [])
+from app.services.retrieval import RetrievalBundle
 
 
 def _comparison_bundle() -> RetrievalBundle:
@@ -196,145 +182,3 @@ def test_execution_tiers_do_not_change_question_planning_or_override_evidence_bu
     )
     assert len(enterprise_comparison_package.items) == 2
     assert len(enterprise_multi_part_package.items) == 1
-
-
-@pytest.mark.asyncio()
-async def test_enterprise_benchmarks_show_recency_uplift(monkeypatch) -> None:
-    """Enterprise should outrank stale documents for explicitly recency-sensitive queries."""
-
-    tenant_id = uuid.uuid4()
-    namespace_id = uuid.uuid4()
-    old_document_id = uuid.uuid4()
-    new_document_id = uuid.uuid4()
-
-    sparse_hits = [
-        RetrievedChunk(
-            chunk_id="old-policy",
-            tenant_id=tenant_id,
-            namespace_id=namespace_id,
-            document_id=old_document_id,
-            chunk_index=0,
-            text="The latest policy version on file is 2023.09.",
-            score=0.9,
-            rank=1,
-            source="sparse",
-        ),
-        RetrievedChunk(
-            chunk_id="new-policy",
-            tenant_id=tenant_id,
-            namespace_id=namespace_id,
-            document_id=new_document_id,
-            chunk_index=0,
-            text="Policy release 2025.01 was published in January 2025.",
-            score=0.7,
-            rank=2,
-            source="sparse",
-        ),
-    ]
-
-    async def fake_sparse_retrieve_chunks(**kwargs):
-        del kwargs
-        return sparse_hits
-
-    async def fake_dense_retrieve_chunks(**kwargs):
-        del kwargs
-        return []
-
-    async def fake_fetch_supporting_context_hits(**kwargs):
-        del kwargs
-        return []
-
-    async def fake_fetch_document_freshness_metadata(**kwargs):
-        del kwargs
-        return {
-            old_document_id: datetime(2023, 9, 1, tzinfo=UTC),
-            new_document_id: datetime(2025, 1, 10, tzinfo=UTC),
-        }
-
-    async def fake_apply_enterprise_reranker(hits, **kwargs):
-        del kwargs
-        return hits, {
-            "attempted": False,
-            "applied": False,
-            "backend": "disabled",
-        }
-
-    monkeypatch.setattr(
-        "app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks
-    )
-    monkeypatch.setattr(
-        "app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks
-    )
-    monkeypatch.setattr(
-        "app.services.retrieval._fetch_supporting_context_hits",
-        fake_fetch_supporting_context_hits,
-    )
-    monkeypatch.setattr(
-        "app.services.retrieval._fetch_document_freshness_metadata",
-        fake_fetch_document_freshness_metadata,
-    )
-    monkeypatch.setattr(
-        "app.services.retrieval._apply_enterprise_reranker",
-        fake_apply_enterprise_reranker,
-    )
-    monkeypatch.setattr(
-        "app.services.retrieval.get_settings",
-        lambda: SimpleNamespace(
-            retrieval_candidate_limit=8,
-            retrieval_overfetch_factor=4,
-            rrf_smoothing_constant=60,
-            evidence_package_limit=3,
-            enterprise_reranker_candidate_limit=8,
-            enterprise_temporal_scoring_enabled=True,
-        ),
-    )
-
-    plan = QueryPlan(
-        raw_query_text="What is the latest policy version?",
-        resolved_query_text="What is the latest policy version?",
-        profile=QueryProfile(
-            raw_text="What is the latest policy version?",
-            normalized_text="what is the latest policy version",
-            terms=frozenset({"latest", "policy", "version"}),
-            expanded_terms=frozenset({"latest", "policy", "version"}),
-            attribute_terms=frozenset({"policy version"}),
-            context_terms=frozenset(),
-            semantic_tags=frozenset({"date"}),
-            query_kind="lookup",
-            document_reference_rank=None,
-        ),
-        retrieval_query_text="what is the latest policy version",
-        retrieval_queries=("what is the latest policy version",),
-        explanation="kind=lookup",
-        used_conversation_context=False,
-    )
-
-    standard_bundle = await retrieve_hybrid_candidates(
-        session=FakeAsyncSession(),
-        tenant_id=tenant_id,
-        namespace_id=namespace_id,
-        query_text="What is the latest policy version?",
-        query_plan=plan,
-        execution_tier=ExecutionTier.STANDARD,
-        freshness_profile=FreshnessProfile.AGGRESSIVE,
-        limit=2,
-    )
-    enterprise_bundle = await retrieve_hybrid_candidates(
-        session=FakeAsyncSession(),
-        tenant_id=tenant_id,
-        namespace_id=namespace_id,
-        query_text="What is the latest policy version?",
-        query_plan=plan,
-        execution_tier=ExecutionTier.ENTERPRISE,
-        freshness_profile=FreshnessProfile.AGGRESSIVE,
-        limit=2,
-    )
-
-    assert [hit.chunk_id for hit in standard_bundle.fused_hits] == [
-        "old-policy",
-        "new-policy",
-    ]
-    assert [hit.chunk_id for hit in enterprise_bundle.fused_hits] == [
-        "new-policy",
-        "old-policy",
-    ]

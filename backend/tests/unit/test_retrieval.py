@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
 import uuid
 import threading
 from types import SimpleNamespace
 
 import pytest
+from qdrant_client.http.models import SparseVector
 
+from app.config import Settings
+from app.core.embeddings import EmbeddingError
+from app.core.qdrant_client import VectorStoreError
 from app.core.query_analysis import QueryPlan, QueryProfile
-from app.models import ExecutionTier, FreshnessProfile
+from app.models import ExecutionTier
 from app.pipeline.contracts import FusedRetrievedChunk, RetrievedChunk
 from app.services.retrieval import (
     RetrievalError,
@@ -103,37 +106,44 @@ class ScalarAsyncSession(FakeAsyncSession):
 
 
 @pytest.mark.asyncio()
-async def test_sparse_retrieve_chunks_maps_database_rows() -> None:
-    """Sparse retrieval should convert DB rows into ordered retrieval hits."""
+async def test_sparse_retrieve_chunks_ranks_keyword_points(monkeypatch) -> None:
+    """Keyword retrieval should search its own tenant and keep Qdrant's order."""
 
     tenant_id = uuid.uuid4()
     namespace_id = uuid.uuid4()
     document_id = uuid.uuid4()
-    session = FakeAsyncSession(
-        [
-            {
-                "chunk_id": "chunk-1",
-                "tenant_id": tenant_id,
-                "namespace_id": namespace_id,
-                "doc_id": document_id,
-                "chunk_index": 0,
-                "chunk_text": "alpha beta",
-                "score": 0.42,
-            },
-            {
-                "chunk_id": "chunk-2",
-                "tenant_id": tenant_id,
-                "namespace_id": namespace_id,
-                "doc_id": document_id,
-                "chunk_index": 1,
-                "chunk_text": "beta gamma",
-                "score": 0.35,
-            },
+    keywords = SparseVector(indices=[7], values=[1.0])
+
+    def fake_encode(texts, *, purpose):
+        assert (texts, purpose) == (["beta"], "query")
+        return [keywords]
+
+    def fake_search(**kwargs):
+        assert kwargs == {
+            "query_vector": keywords,
+            "tenant_id": tenant_id,
+            "namespace_id": namespace_id,
+            "limit": 2,
+        }
+        return [
+            SimpleNamespace(
+                score=score,
+                payload={
+                    "chunk_id": chunk_id,
+                    "tenant_id": str(tenant_id),
+                    "namespace_id": str(namespace_id),
+                    "document_id": str(document_id),
+                    "chunk_index": index,
+                    "text": "beta",
+                },
+            )
+            for index, (chunk_id, score) in enumerate([("chunk-1", 4.2), ("chunk-2", 3.5)])
         ]
-    )
+
+    monkeypatch.setattr("app.services.retrieval.encode_keywords", fake_encode)
+    monkeypatch.setattr("app.services.retrieval.search_keyword_points", fake_search)
 
     hits = await sparse_retrieve_chunks(
-        session=session,
         tenant_id=tenant_id,
         namespace_id=namespace_id,
         query_text="beta",
@@ -143,7 +153,31 @@ async def test_sparse_retrieve_chunks_maps_database_rows() -> None:
     assert [hit.chunk_id for hit in hits] == ["chunk-1", "chunk-2"]
     assert [hit.rank for hit in hits] == [1, 2]
     assert hits[0].source == "sparse"
-    assert session.executed[0][1]["query_text"] == "beta"
+
+
+@pytest.mark.asyncio()
+@pytest.mark.parametrize(
+    ("function", "error"),
+    [
+        ("encode_keywords", EmbeddingError("model missing")),
+        ("search_keyword_points", VectorStoreError("Qdrant is down")),
+    ],
+)
+async def test_sparse_failure_is_reported_instead_of_hidden(monkeypatch, function, error) -> None:
+    """A broken keyword index must not quietly become dense-only search."""
+
+    def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(
+        "app.services.retrieval.encode_keywords",
+        lambda texts, *, purpose: [SparseVector(indices=[7], values=[1.0])],
+    )
+    monkeypatch.setattr(f"app.services.retrieval.{function}", fail)
+    with pytest.raises(RetrievalError, match="Keyword retrieval"):
+        await sparse_retrieve_chunks(
+            tenant_id=uuid.uuid4(), namespace_id=uuid.uuid4(), query_text="beta"
+        )
 
 
 @pytest.mark.asyncio()
@@ -291,10 +325,15 @@ async def test_retrieve_hybrid_candidates_dedupes_rewrite_repeats_before_fusion(
         source="dense",
     )
 
+    async def fake_sparse_retrieve_chunks(**kwargs):
+        del kwargs
+        return []
+
     async def fake_dense_retrieve_chunks(**kwargs):
         del kwargs
         return [shared_dense]
 
+    monkeypatch.setattr("app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks)
     monkeypatch.setattr(
         "app.services.retrieval.dense_retrieve_chunks",
         fake_dense_retrieve_chunks,
@@ -377,6 +416,10 @@ async def test_retrieve_hybrid_candidates_runs_dense_path_only_when_sparse_disab
         assert kwargs["query_text"] == "beta query"
         return dense_hits
 
+    monkeypatch.setattr(
+        "app.services.retrieval.get_settings",
+        lambda: Settings(_env_file=None, retrieval_mode="dense_only"),
+    )
     monkeypatch.setattr(
         "app.services.retrieval.dense_retrieve_chunks",
         fake_dense_retrieve_chunks,
@@ -477,8 +520,11 @@ async def test_retrieve_hybrid_candidates_uses_rrf_without_name_question_boosts(
         limit=4,
     )
 
-    assert bundle.fused_hits[0].chunk_id == "chunk-experience"
-    assert "chunk-name" in {hit.chunk_id for hit in bundle.fused_hits}
+    # Both searches found the name passage, so plain rank fusion puts it first.
+    scores = {hit.chunk_id: hit.fused_score for hit in bundle.fused_hits}
+    assert bundle.fused_hits[0].chunk_id == "chunk-name"
+    assert scores["chunk-name"] == pytest.approx(2 / 62)
+    assert scores["chunk-experience"] == pytest.approx(1 / 61)
 
 
 @pytest.mark.asyncio()
@@ -835,6 +881,7 @@ async def test_retrieve_hybrid_candidates_skips_enterprise_reranker_for_standard
             del query_text, hits, limit
             raise AssertionError("Standard retrieval should not invoke Enterprise reranking.")
 
+    monkeypatch.setattr("app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks)
     monkeypatch.setattr("app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks)
     monkeypatch.setattr(
         "app.services.retrieval.resolve_retrieval_reranker",
@@ -850,7 +897,7 @@ async def test_retrieve_hybrid_candidates_skips_enterprise_reranker_for_standard
         limit=4,
     )
 
-    assert [hit.chunk_id for hit in bundle.fused_hits] == ["chunk-2"]
+    assert {hit.chunk_id for hit in bundle.fused_hits} == {"chunk-1", "chunk-2"}
 
 
 @pytest.mark.asyncio()
@@ -910,6 +957,7 @@ async def test_retrieve_hybrid_candidates_uses_stub_reranker_for_enterprise(monk
                 ],
             )
 
+    monkeypatch.setattr("app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks)
     monkeypatch.setattr("app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks)
     monkeypatch.setattr(
         "app.services.retrieval.resolve_retrieval_reranker",
@@ -935,7 +983,7 @@ async def test_retrieve_hybrid_candidates_uses_stub_reranker_for_enterprise(monk
         limit=2,
     )
 
-    assert [hit.chunk_id for hit in bundle.fused_hits] == ["chunk-2"]
+    assert [hit.chunk_id for hit in bundle.fused_hits] == ["chunk-2", "chunk-1"]
 
 
 @pytest.mark.asyncio()
@@ -990,6 +1038,7 @@ async def test_retrieve_hybrid_candidates_falls_back_when_enterprise_reranker_er
 
             raise RerankerError("reranker unavailable")
 
+    monkeypatch.setattr("app.services.retrieval.sparse_retrieve_chunks", fake_sparse_retrieve_chunks)
     monkeypatch.setattr("app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks)
     monkeypatch.setattr(
         "app.services.retrieval.resolve_retrieval_reranker",
@@ -1015,12 +1064,12 @@ async def test_retrieve_hybrid_candidates_falls_back_when_enterprise_reranker_er
         limit=2,
     )
 
-    assert [hit.chunk_id for hit in bundle.fused_hits] == ["chunk-2"]
+    assert [hit.chunk_id for hit in bundle.fused_hits] == ["chunk-1", "chunk-2"]
 
 
 @pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_applies_enterprise_freshness_scoring(monkeypatch) -> None:
-    """Enterprise retrieval should prefer newer documents when the query explicitly asks for recency."""
+async def test_retrieve_hybrid_candidates_keeps_enterprise_results_in_relevance_order(monkeypatch) -> None:
+    """A newer upload must not outrank a better match."""
 
     tenant_id = uuid.uuid4()
     namespace_id = uuid.uuid4()
@@ -1088,13 +1137,6 @@ async def test_retrieve_hybrid_candidates_applies_enterprise_freshness_scoring(m
         del kwargs
         return []
 
-    async def fake_fetch_document_freshness_metadata(**kwargs):
-        del kwargs
-        return {
-            old_document_id: datetime(2023, 9, 1, tzinfo=UTC),
-            new_document_id: datetime(2025, 1, 10, tzinfo=UTC),
-        }
-
     async def fake_apply_enterprise_reranker(hits, **kwargs):
         del kwargs
         return hits, {
@@ -1110,10 +1152,6 @@ async def test_retrieve_hybrid_candidates_applies_enterprise_freshness_scoring(m
         fake_fetch_supporting_context_hits,
     )
     monkeypatch.setattr(
-        "app.services.retrieval._fetch_document_freshness_metadata",
-        fake_fetch_document_freshness_metadata,
-    )
-    monkeypatch.setattr(
         "app.services.retrieval._apply_enterprise_reranker",
         fake_apply_enterprise_reranker,
     )
@@ -1125,7 +1163,6 @@ async def test_retrieve_hybrid_candidates_applies_enterprise_freshness_scoring(m
             rrf_smoothing_constant=60,
             evidence_package_limit=3,
             enterprise_reranker_candidate_limit=8,
-            enterprise_temporal_scoring_enabled=True,
         ),
     )
 
@@ -1156,105 +1193,7 @@ async def test_retrieve_hybrid_candidates_applies_enterprise_freshness_scoring(m
         query_text="What is the latest policy version?",
         query_plan=plan,
         execution_tier=ExecutionTier.ENTERPRISE,
-        freshness_profile=FreshnessProfile.AGGRESSIVE,
         limit=2,
     )
 
-    assert [hit.chunk_id for hit in bundle.fused_hits] == ["new-policy", "old-policy"]
-    assert bundle.debug is not None
-    assert bundle.debug["freshness"]["applied"] is True
-
-
-@pytest.mark.asyncio()
-async def test_retrieve_hybrid_candidates_keeps_standard_order_without_freshness_scoring(monkeypatch) -> None:
-    """Standard retrieval should ignore freshness boosts even for recency-sensitive wording."""
-
-    tenant_id = uuid.uuid4()
-    namespace_id = uuid.uuid4()
-    document_id = uuid.uuid4()
-
-    dense_hits = [
-        RetrievedChunk(
-            chunk_id="older-result",
-            tenant_id=tenant_id,
-            namespace_id=namespace_id,
-            document_id=document_id,
-            chunk_index=0,
-            text="Current release notes mention the older policy.",
-            score=0.9,
-            rank=1,
-            source="dense",
-        ),
-        RetrievedChunk(
-            chunk_id="newer-result",
-            tenant_id=tenant_id,
-            namespace_id=namespace_id,
-            document_id=uuid.uuid4(),
-            chunk_index=0,
-            text="Current release notes mention the new policy.",
-            score=0.7,
-            rank=2,
-            source="dense",
-        ),
-    ]
-
-    async def fake_sparse_retrieve_chunks(**kwargs):
-        del kwargs
-        return []
-
-    async def fake_dense_retrieve_chunks(**kwargs):
-        del kwargs
-        return dense_hits
-
-    async def fake_fetch_supporting_context_hits(**kwargs):
-        del kwargs
-        return []
-
-    async def fail_fetch_document_freshness_metadata(**kwargs):
-        del kwargs
-        raise AssertionError("Standard retrieval should not fetch freshness metadata.")
-
-    monkeypatch.setattr("app.services.retrieval.dense_retrieve_chunks", fake_dense_retrieve_chunks)
-    monkeypatch.setattr(
-        "app.services.retrieval._fetch_supporting_context_hits",
-        fake_fetch_supporting_context_hits,
-    )
-    monkeypatch.setattr(
-        "app.services.retrieval._fetch_document_freshness_metadata",
-        fail_fetch_document_freshness_metadata,
-    )
-
-    plan = QueryPlan(
-        raw_query_text="What is the latest policy version?",
-        resolved_query_text="What is the latest policy version?",
-        profile=QueryProfile(
-            raw_text="What is the latest policy version?",
-            normalized_text="what is the latest policy version",
-            terms=frozenset({"latest", "policy", "version"}),
-            expanded_terms=frozenset({"latest", "policy", "version"}),
-            attribute_terms=frozenset({"policy version"}),
-            context_terms=frozenset(),
-            semantic_tags=frozenset({"date"}),
-            query_kind="lookup",
-            document_reference_rank=None,
-        ),
-        retrieval_query_text="what is the latest policy version",
-        retrieval_queries=("what is the latest policy version",),
-        explanation="kind=lookup",
-        used_conversation_context=False,
-    )
-
-    bundle = await retrieve_hybrid_candidates(
-        session=FakeAsyncSession([]),
-        tenant_id=tenant_id,
-        namespace_id=namespace_id,
-        query_text="What is the latest policy version?",
-        query_plan=plan,
-        execution_tier=ExecutionTier.STANDARD,
-        freshness_profile=FreshnessProfile.AGGRESSIVE,
-        limit=2,
-    )
-
-    assert [hit.chunk_id for hit in bundle.fused_hits] == ["older-result", "newer-result"]
-    assert bundle.debug is not None
-    assert bundle.debug["freshness"]["applied"] is False
+    assert [hit.chunk_id for hit in bundle.fused_hits] == ["old-policy", "new-policy"]

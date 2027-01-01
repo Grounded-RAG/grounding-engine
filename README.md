@@ -10,7 +10,7 @@ Grounding Engine turns uploaded documents into queryable, traceable knowledge ba
 
 - Manages tenants, workspaces, datasets, agents, conversations, API keys, and team members
 - Uploads, extracts, chunks, stores, and indexes documents
-- Runs sparse + dense hybrid retrieval over indexed content
+- Runs hybrid retrieval over indexed content: BM25 keywords plus local embeddings
 - Packages evidence for grounded answer generation
 - Produces cited answers with response shaping and degraded behavior when evidence is weak
 - Records query traces, run history, feedback, audit logs, and dashboard summaries
@@ -24,7 +24,7 @@ The backend supports three execution tiers:
 | Tier | Backend Behavior |
 | --- | --- |
 | Standard | Fast baseline RAG with hybrid retrieval, citations, evidence packaging, and traces |
-| Enterprise | Stronger retrieval precision with reranking, freshness scoring, and richer evidence selection |
+| Enterprise | Stronger retrieval precision with reranking and richer evidence selection |
 | Critical | High-assurance verification with contradiction handling, corrective retry, and async runs |
 
 ## Architecture At A Glance
@@ -51,7 +51,7 @@ PostgreSQL + Qdrant + Redis + S3-compatible storage
 | --- | --- |
 | API | FastAPI, Pydantic |
 | Database | PostgreSQL, SQLAlchemy, Alembic |
-| Retrieval | Qdrant, sparse indexing, dense embeddings, reranking hooks |
+| Retrieval | Qdrant (BM25 + `bge-small-en-v1.5` embeddings, both run locally), reranking hooks |
 | Workers | Redis, ARQ |
 | Storage | MinIO / S3-compatible object storage |
 | Testing | pytest |
@@ -150,6 +150,18 @@ and infrastructure together with Docker, use
 `docker compose -f docker-compose.dev.yml up -d --build` after creating `.env`;
 then apply migrations with
 `docker compose -f docker-compose.dev.yml exec backend python -m alembic upgrade head`.
+
+The first upload or question downloads the two search models (about 70 MB); later runs
+work offline. The Docker image already contains them.
+
+An index built by an earlier version, or with another `EMBEDDING_BACKEND`, must be
+rebuilt once. Set `EMBEDDING_BACKEND` and `DENSE_EMBEDDING_DIMENSIONS` in `.env`, stop
+the API and worker, then run this from `backend/`:
+
+```bash
+python -m scripts.reindex_documents            # preview
+python -m scripts.reindex_documents --confirm  # delete the old index and rebuild it
+```
 
 Local endpoints:
 

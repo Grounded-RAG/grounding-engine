@@ -6,6 +6,7 @@ import json
 import uuid
 
 import pytest
+from qdrant_client.http.models import SparseVector
 
 from app.core.embeddings import build_dense_embedding, embed_texts
 from app.core.gemini_embeddings import GeminiEmbeddingError
@@ -17,6 +18,13 @@ from app.services.dense_indexing import (
     dense_index_document,
 )
 from app.services.ingestion import IngestionJobContext, IngestionProcessorError
+
+
+def fake_encode_keywords(texts: list[str], *, purpose: str) -> list[SparseVector]:
+    """Give each chunk its own word, numbered by position."""
+
+    assert purpose == "document"
+    return [SparseVector(indices=[index], values=[1.0]) for index, _ in enumerate(texts)]
 
 
 def test_build_dense_embedding_is_deterministic() -> None:
@@ -237,6 +245,7 @@ async def test_dense_index_document_reads_manifest_and_upserts_points(
         ]
 
     monkeypatch.setattr("app.services.dense_indexing.embed_texts", fake_embed_texts)
+    monkeypatch.setattr("app.services.dense_indexing.encode_keywords", fake_encode_keywords)
     monkeypatch.setattr(
         "app.services.dense_indexing.delete_dense_points_for_document",
         fake_delete_dense_points_for_document,
@@ -265,6 +274,10 @@ async def test_dense_index_document_reads_manifest_and_upserts_points(
     assert isinstance(points, list)
     assert len(points) == 2
     assert points[0].id == _dense_point_id("chunk-1")
+    assert points[1].vector == {
+        "": [0.2] * 16,
+        "bm25": SparseVector(indices=[1], values=[1.0]),
+    }
     assert points[0].payload["tenant_id"] == str(context.tenant_id)
     assert points[0].payload["text"] == "alpha beta"
     assert points[0].payload["section_title"] == "OVERVIEW"
@@ -325,6 +338,7 @@ async def test_dense_index_document_embeds_chunks_as_documents(monkeypatch) -> N
 
     monkeypatch.setattr("app.services.dense_indexing.download_bytes", fake_download_bytes)
     monkeypatch.setattr("app.services.dense_indexing.embed_texts", fake_embed_texts)
+    monkeypatch.setattr("app.services.dense_indexing.encode_keywords", fake_encode_keywords)
     monkeypatch.setattr(
         "app.services.dense_indexing.delete_dense_points_for_document",
         lambda **kwargs: None,
