@@ -35,6 +35,7 @@ def support_summary_for_response(
         "QUERY_REQUIRES_CLARIFICATION",
         "INSUFFICIENT_QUERY_ALIGNMENT",
         "GENERATION_PROVIDER_FAILED",
+        "SOURCE_PREVIEW_ONLY",
     }:
         return "insufficient"
     if normalized_reasons & {"PARTIAL_EVIDENCE", "AMBIGUOUS_SUPPORT"}:

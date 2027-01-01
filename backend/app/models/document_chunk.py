@@ -103,6 +103,8 @@ class DocumentChunkRecord(Base):
     character_count: Mapped[int] = mapped_column(Integer, nullable=False)
     start_token: Mapped[int] = mapped_column(Integer, nullable=False)
     end_token: Mapped[int] = mapped_column(Integer, nullable=False)
+    page_start: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    page_end: Mapped[int | None] = mapped_column(Integer, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True),
         nullable=False,

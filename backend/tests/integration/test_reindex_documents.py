@@ -14,6 +14,7 @@ from app.core.qdrant_client import get_qdrant_client
 from app.core.storage import StorageError
 from app.pipeline.contracts import ChunkingConfig
 from app.pipeline.orchestrator import build_chunk_manifest
+from app.services.ingestion import IngestionProcessorError
 from scripts import reindex_documents as script
 
 
@@ -67,7 +68,9 @@ def old_index(monkeypatch):
     def vector_size() -> int:
         return client.get_collection(collection).config.params.vectors.size
 
-    yield SimpleNamespace(client=client, collection=collection, vector_size=vector_size)
+    yield SimpleNamespace(
+        client=client, collection=collection, vector_size=vector_size, documents=documents
+    )
     client.delete_collection(collection)
 
 
@@ -90,3 +93,33 @@ def test_rebuild_replaces_the_index_and_counts_failures(old_index) -> None:
     assert asyncio.run(script.reindex_documents(confirm=True)) == 1
     assert old_index.vector_size() == 384
     assert old_index.client.count(old_index.collection, exact=True).count == 1
+
+
+def test_pages_are_added_to_pdfs_before_the_old_index_is_deleted(
+    old_index, monkeypatch
+) -> None:
+    old_index.documents[0].mime_type = "application/pdf"
+    refreshed = []
+
+    async def refresh(document) -> None:
+        assert old_index.vector_size() == 128
+        refreshed.append(document.doc_id)
+
+    monkeypatch.setattr(script, "_add_page_numbers", refresh)
+    asyncio.run(script.reindex_documents(confirm=True, pages=True))
+    assert refreshed == [old_index.documents[0].doc_id]
+    assert old_index.vector_size() == 384
+
+
+def test_old_index_is_kept_when_a_stored_pdf_cannot_be_read(
+    old_index, monkeypatch
+) -> None:
+    old_index.documents[0].mime_type = "application/pdf"
+
+    async def fail(document) -> None:
+        raise IngestionProcessorError("SOURCE_DOWNLOAD_FAILED", "missing")
+
+    monkeypatch.setattr(script, "_add_page_numbers", fail)
+    with pytest.raises(IngestionProcessorError):
+        asyncio.run(script.reindex_documents(confirm=True, pages=True))
+    assert old_index.vector_size() == 128

@@ -44,7 +44,6 @@ should cover:
 - sensitivity
 - freshness profile
 - minimum required tier
-- whether web fallback is allowed
 - whether internal model retrieval is allowed
 
 ### `effective_tier`
@@ -231,7 +230,6 @@ These defaults remain the reference design until explicitly changed:
 - chunking baseline: deterministic token-aware chunking
 - semantic chunking: evaluated upgrade, not default
 - planner: Enterprise and Critical by default
-- web fallback: Critical only
 - internal model retrieval: Critical only
 - trace retention default: redacted traces
 
@@ -264,7 +262,6 @@ At upload time the system should assign:
 - sensitivity
 - freshness profile
 - namespace minimum tier
-- whether web fallback is allowed
 - whether internal model retrieval may be allowed later
 
 These decisions define guardrails. They do not permanently force every future
@@ -364,7 +361,6 @@ Disabled by default:
 - semantic chunking
 - reranking
 - full temporal scoring
-- web fallback
 - internal model retrieval
 - critic loop
 
@@ -382,7 +378,6 @@ Everything in Standard, plus:
 
 Still disabled by default:
 
-- external web fallback
 - internal model retrieval as the normal path
 - full critic loop
 
@@ -394,7 +389,7 @@ high-stakes scenarios.
 Everything in Enterprise, plus:
 
 - planner available for high-risk or complex queries
-- corrective RAG with allowlisted web fallback
+- corrective RAG
 - internal model retrieval for selected corpora
 - verification loop
 - FreshPrompt conflict-resolution strategy
@@ -448,7 +443,6 @@ Now describes:
 - sensitivity
 - freshness profile
 - minimum required tier
-- web fallback policy
 - internal model retrieval policy
 
 ### Document

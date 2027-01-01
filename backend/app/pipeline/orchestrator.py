@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Final
 from uuid import UUID
 
-from app.pipeline.contracts import ChunkManifest, ChunkingConfig, DocumentChunk
+from app.pipeline.contracts import (
+    PAGE_BREAK,
+    ChunkManifest,
+    ChunkingConfig,
+    DocumentChunk,
+)
 
 
 _TOKEN_PATTERN: Final[re.Pattern[str]] = re.compile(r"\S+")
@@ -750,6 +755,7 @@ def build_chunk_manifest(
     text: str,
     source_artifact_key: str,
     config: ChunkingConfig,
+    paginated: bool = False,
 ) -> ChunkManifest:
     """Split normalized text into a stable chunk manifest for indexing."""
 
@@ -776,6 +782,16 @@ def build_chunk_manifest(
             token_spans=token_spans,
             config=config,
         )
+
+    if paginated:
+        chunks = [
+            replace(
+                chunk,
+                page_start=text.count(PAGE_BREAK, 0, token_spans[chunk.start_token][0]) + 1,
+                page_end=text.count(PAGE_BREAK, 0, token_spans[chunk.end_token][0]) + 1,
+            )
+            for chunk in chunks
+        ]
 
     return ChunkManifest(
         document_id=document_id,

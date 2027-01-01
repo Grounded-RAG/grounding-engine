@@ -17,6 +17,8 @@ class CitationResponse(BaseModel):
     chunk_id: str = Field(min_length=1)
     document_id: UUID
     chunk_index: int = Field(ge=0)
+    page_start: int | None = Field(default=None, ge=1)
+    page_end: int | None = Field(default=None, ge=1)
     quote: str = Field(min_length=1)
 
 

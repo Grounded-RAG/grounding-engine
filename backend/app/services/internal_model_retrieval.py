@@ -114,6 +114,8 @@ def _build_long_context_evidence_package(
                 chunk_role=hit.chunk_role,
                 starts_with_heading=hit.starts_with_heading,
                 is_list_block=hit.is_list_block,
+                page_start=hit.page_start,
+                page_end=hit.page_end,
             )
         )
         next_index += 1
@@ -244,6 +246,8 @@ def run_internal_model_retrieval(
                 chunk_role=hit.chunk_role,
                 starts_with_heading=hit.starts_with_heading,
                 is_list_block=hit.is_list_block,
+                page_start=hit.page_start,
+                page_end=hit.page_end,
             )
         )
         next_index += 1

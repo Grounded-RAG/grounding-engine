@@ -63,6 +63,7 @@ async def chunk_extracted_document(
             overlap_tokens=settings.chunk_overlap_tokens,
             strategy=settings.chunking_strategy,
         ),
+        paginated=context.mime_type == "application/pdf",
     )
     if not manifest.chunks:
         raise IngestionProcessorError(

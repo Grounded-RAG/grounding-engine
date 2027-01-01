@@ -83,6 +83,8 @@ def _hits_from_points(
                 chunk_role=str(payload.get("chunk_role") or "body"),
                 starts_with_heading=bool(payload.get("starts_with_heading", False)),
                 is_list_block=bool(payload.get("is_list_block", False)),
+                page_start=payload.get("page_start"),
+                page_end=payload.get("page_end"),
             )
         )
     return hits
@@ -215,6 +217,8 @@ def fuse_retrieval_hits(
             chunk_role=entry["hit"].chunk_role,
             starts_with_heading=entry["hit"].starts_with_heading,
             is_list_block=entry["hit"].is_list_block,
+            page_start=entry["hit"].page_start,
+            page_end=entry["hit"].page_end,
         )
         for chunk_id, entry in fused_by_chunk.items()
     ]
@@ -405,6 +409,8 @@ async def _fetch_supporting_context_hits(
                 chunk_role=row_chunk_role,
                 starts_with_heading=row_starts_with_heading,
                 is_list_block=row_is_list_block,
+                page_start=getattr(row, "page_start", None),
+                page_end=getattr(row, "page_end", None),
             )
         )
 

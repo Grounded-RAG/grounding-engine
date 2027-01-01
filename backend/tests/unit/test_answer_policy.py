@@ -3,10 +3,14 @@
 from dataclasses import replace
 from uuid import uuid4
 
+import pytest
+
 from app.pipeline.contracts import EvidenceItem, EvidencePackage, GroundedAnswerDraft
 from app.services.generation import _provider_validation_error
 from app.services.response_shaping import shape_grounded_response
+from app.core.grounded_prompt import GroundedPayloadError, parse_payload
 from app.core.llm_client import generate_grounded_draft
+from app.services.trust import support_summary_for_response
 
 
 def package(*texts):
@@ -247,3 +251,68 @@ def test_cross_chunk_quote_can_repeat_the_input_overlap_without_inventing_a_quot
     result = normalize_citation_draft(draft=answer, evidence_package=evidence)
     assert len(result.cited_evidence_ids) == 2
     assert result.citation_snippets == {i.chunk_id: i.text for i in evidence.items}
+
+
+def test_source_preview_is_never_labelled_a_grounded_answer():
+    evidence = package("Employees receive twenty-five days of paid vacation.")
+    preview = generate_grounded_draft(
+        query_text="What is the salary of the chief executive?",
+        evidence_package=evidence,
+    )
+    response = shape_grounded_response(draft=preview, evidence_package=evidence)
+    assert response.verification_status == "degraded"
+    assert response.support_summary == "insufficient"
+    assert response.degraded_reasons == ["SOURCE_PREVIEW_ONLY"]
+    assert len(response.citations) == 1
+    # The stored run recomputes its label from the saved reasons.
+    assert (
+        support_summary_for_response(
+            confidence_score=response.confidence_score,
+            degraded_reasons=response.degraded_reasons,
+            citation_count=len(response.citations),
+        )
+        == "insufficient"
+    )
+
+
+@pytest.mark.parametrize(
+    ("ids", "snippets"),
+    [([None], {"E001": ""}), (["E001"], {"E001": "Paid vacation."}), (None, None)],
+)
+def test_refusal_with_untidy_citations_is_still_a_refusal(ids, snippets):
+    parsed = parse_payload(
+        {
+            "answer_text": "The sources do not give the salary.",
+            "cited_evidence_ids": ids,
+            "citation_snippets": snippets,
+            "is_refusal": True,
+        }
+    )
+    assert parsed.is_refusal
+    assert parsed.answer_text == "The sources do not give the salary."
+    assert parsed.cited_evidence_ids == []
+    assert parsed.citation_snippets == {}
+
+
+def test_answer_with_untidy_citations_is_still_rejected():
+    with pytest.raises(GroundedPayloadError):
+        parse_payload(
+            {
+                "answer_text": "The salary is 100.",
+                "cited_evidence_ids": [None],
+                "citation_snippets": {"E001": ""},
+                "is_refusal": False,
+            }
+        )
+
+
+def test_citation_shows_the_page_range_of_its_passage():
+    evidence = package("The handover owner is Nora Vale.")
+    evidence = replace(
+        evidence, items=[replace(evidence.items[0], page_start=12, page_end=13)]
+    )
+    response = shape_grounded_response(
+        draft=draft("Nora Vale [E001]", evidence), evidence_package=evidence
+    )
+    assert response.citations[0].page_start == 12
+    assert response.citations[0].page_end == 13

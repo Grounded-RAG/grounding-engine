@@ -7,6 +7,9 @@ from typing import Literal
 from uuid import UUID
 
 
+# Separates PDF pages in extracted text, so a passage can be traced to its page.
+PAGE_BREAK = "\f"
+
 ChunkingStrategy = Literal[
     "deterministic_token_window_v1",
     "structure_aware_v1",
@@ -38,6 +41,8 @@ class DocumentChunk:
     chunk_role: str = "body"
     starts_with_heading: bool = False
     is_list_block: bool = False
+    page_start: int | None = None
+    page_end: int | None = None
 
     def to_payload(self) -> dict[str, int | str | bool | None]:
         """Return a JSON-serializable representation of the chunk."""
@@ -55,6 +60,8 @@ class DocumentChunk:
             "chunk_role": self.chunk_role,
             "starts_with_heading": self.starts_with_heading,
             "is_list_block": self.is_list_block,
+            "page_start": self.page_start,
+            "page_end": self.page_end,
         }
 
     @classmethod
@@ -82,6 +89,8 @@ class DocumentChunk:
             chunk_role=str(payload.get("chunk_role", "body")),
             starts_with_heading=bool(payload.get("starts_with_heading", False)),
             is_list_block=bool(payload.get("is_list_block", False)),
+            page_start=payload.get("page_start"),
+            page_end=payload.get("page_end"),
         )
 
 
@@ -142,6 +151,8 @@ class RetrievedChunk:
     chunk_role: str = "body"
     starts_with_heading: bool = False
     is_list_block: bool = False
+    page_start: int | None = None
+    page_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -161,6 +172,8 @@ class FusedRetrievedChunk:
     chunk_role: str = "body"
     starts_with_heading: bool = False
     is_list_block: bool = False
+    page_start: int | None = None
+    page_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -181,6 +194,8 @@ class EvidenceItem:
     chunk_role: str = "body"
     starts_with_heading: bool = False
     is_list_block: bool = False
+    page_start: int | None = None
+    page_end: int | None = None
 
 
 @dataclass(frozen=True)
@@ -232,3 +247,4 @@ class GroundedAnswerDraft:
         default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     )
     is_refusal: bool = False
+    is_source_preview: bool = False

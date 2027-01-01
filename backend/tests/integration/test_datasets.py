@@ -392,7 +392,6 @@ def test_dataset_patch_updates_workspace_and_policy_fields(
             "workspace_id": str(seeded_dataset_data.secondary_workspace_id),
             "domain": "operations",
             "min_execution_tier": "enterprise",
-            "allow_web_fallback": True,
         },
     )
 
@@ -401,7 +400,7 @@ def test_dataset_patch_updates_workspace_and_policy_fields(
     assert payload["workspace_id"] == str(seeded_dataset_data.secondary_workspace_id)
     assert payload["domain"] == "operations"
     assert payload["min_execution_tier"] == "enterprise"
-    assert payload["allow_web_fallback"] is True
+    assert "allow_web_fallback" not in payload
 
 
 def test_dataset_upload_lists_documents_and_jobs(

@@ -147,7 +147,6 @@ async def create_dataset(
         sensitivity_level=dataset_request.sensitivity_level,
         freshness_profile=dataset_request.freshness_profile,
         min_execution_tier=dataset_request.min_execution_tier,
-        allow_web_fallback=dataset_request.allow_web_fallback,
         allow_internal_model_retrieval=dataset_request.allow_internal_model_retrieval,
     )
     session.add(dataset)
@@ -246,8 +245,6 @@ async def update_dataset(
         dataset.freshness_profile = dataset_request.freshness_profile
     if "min_execution_tier" in fields_set and dataset_request.min_execution_tier is not None:
         dataset.min_execution_tier = dataset_request.min_execution_tier
-    if "allow_web_fallback" in fields_set and dataset_request.allow_web_fallback is not None:
-        dataset.allow_web_fallback = dataset_request.allow_web_fallback
     if (
         "allow_internal_model_retrieval" in fields_set
         and dataset_request.allow_internal_model_retrieval is not None

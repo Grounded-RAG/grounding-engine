@@ -40,10 +40,6 @@ from app.models import (
 from app.schemas.query import GroundedAnswerResponse, QueryRequest
 from app.services.messages import MessageServiceError, list_conversation_messages
 from app.services.evidence import package_evidence
-from app.services.external_fallback import (
-    resolve_external_fallback_policy,
-    run_allowlisted_external_fallback,
-)
 from app.services.generation import generate_answer_from_evidence
 from app.services.internal_model_retrieval import (
     resolve_internal_model_retrieval_policy,
@@ -711,19 +707,12 @@ def _apply_critical_conflict_disclosure(
 
 
 def _critical_policy_metadata(*, namespace: Namespace) -> dict[str, object]:
-    """Build Critical policy metadata for external and internal recovery paths."""
+    """Build Critical policy metadata for the internal recovery path."""
 
-    external_fallback = resolve_external_fallback_policy(namespace=namespace)
     internal_model_retrieval = resolve_internal_model_retrieval_policy(
         namespace=namespace
     )
     return {
-        "external_fallback": {
-            "allowed": external_fallback.allowed,
-            "reason": external_fallback.reason,
-            "attempted": external_fallback.attempted,
-            "sources_consulted": list(external_fallback.sources_consulted),
-        },
         "internal_model_retrieval": {
             "allowed": internal_model_retrieval.allowed,
             "attempted": internal_model_retrieval.attempted,
@@ -792,22 +781,11 @@ async def _run_one_corrective_attempt(
         conversation_messages=query_plan.conversation_messages,
     )
     response = shape_grounded_response(draft=draft, evidence_package=evidence_package)
-    response = response.model_copy(
-        update={"verification_status": "passed", "degraded_reasons": []}
-    )
     response, verifier_metadata = _apply_critical_verification(
         response=response,
         evidence_package=evidence_package,
         query_text=query_request.query,
     )
-    if verifier_metadata.get("decision") == "accept":
-        response = response.model_copy(
-            update={
-                "verification_status": "passed",
-                "degraded_reasons": [],
-                "support_summary": "grounded",
-            }
-        )
     verifier_metadata = {
         **verifier_metadata,
         "bounded_correction_attempted": True,
@@ -969,19 +947,13 @@ async def _apply_critical_recovery_paths(
     retrieval_bundle: RetrievalBundle,
     query_text: str = "",
 ) -> tuple[GroundedAnswerResponse, object, dict[str, object], dict[str, object]]:
-    """Apply bounded internal and external recovery paths for Critical mode."""
+    """Apply the bounded internal recovery path for Critical mode."""
 
     recovery_metadata: dict[str, object] = {
         "internal_model_retrieval": {
             "attempted": False,
             "used": False,
             "reason": None,
-        },
-        "external_fallback": {
-            "attempted": False,
-            "used": False,
-            "reason": None,
-            "sources_consulted": [],
         },
     }
 
@@ -1020,28 +992,6 @@ async def _apply_critical_recovery_paths(
         "recovery_paths": recovery_metadata,
     }
 
-    if critical_verifier_metadata.get("decision") in {"refuse", "degrade"}:
-        external_result = await run_allowlisted_external_fallback(
-            namespace=namespace,
-            degraded_response=updated_response,
-            query_text=query_text,
-        )
-        recovery_metadata["external_fallback"] = {
-            "attempted": external_result.attempted,
-            "used": external_result.used,
-            "reason": external_result.reason,
-            "sources_consulted": list(external_result.sources_consulted),
-        }
-        if (
-            external_result.response is not None
-            and updated_response.verification_status == "degraded"
-        ):
-            updated_response = external_result.response
-
-        updated_metadata = {
-            **critical_verifier_metadata,
-            "recovery_paths": recovery_metadata,
-        }
     return (
         updated_response,
         updated_evidence_package,
@@ -1600,17 +1550,6 @@ async def execute_standard_query(
         if critical_verifier_metadata is not None:
             recovery_paths = critical_verifier_metadata.get("recovery_paths")
             if isinstance(recovery_paths, dict):
-                if isinstance(recovery_paths.get("external_fallback"), dict):
-                    external_recovery = {
-                        key: value
-                        for key, value in recovery_paths["external_fallback"].items()
-                        if value is not None
-                        and not (key == "sources_consulted" and value == [])
-                    }
-                    policy_metadata["external_fallback"] = {
-                        **policy_metadata["external_fallback"],
-                        **external_recovery,
-                    }
                 if isinstance(recovery_paths.get("internal_model_retrieval"), dict):
                     internal_recovery = {
                         key: value

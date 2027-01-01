@@ -67,6 +67,8 @@ def _build_dense_point(
             "chunk_role": chunk.chunk_role,
             "starts_with_heading": chunk.starts_with_heading,
             "is_list_block": chunk.is_list_block,
+            "page_start": chunk.page_start,
+            "page_end": chunk.page_end,
             "mime_type": context.mime_type,
             "title": context.title,
             "token_count": chunk.token_count,
