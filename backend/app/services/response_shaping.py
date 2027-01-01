@@ -113,6 +113,8 @@ def shape_grounded_response(
             chunk_id=item.chunk_id,
             document_id=item.document_id,
             chunk_index=item.chunk_index,
+            page_start=item.page_start,
+            page_end=item.page_end,
             quote=_normalize_quote(
                 draft.citation_snippets.get(item.chunk_id) or item.text
             ),

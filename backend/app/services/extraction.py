@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.storage import StorageError, download_bytes, upload_bytes
 from app.models import Document
+from app.pipeline.contracts import PAGE_BREAK
 from app.services.ingestion import IngestionJobContext, IngestionProcessorError
 
 
@@ -42,8 +43,11 @@ def _normalize_text(text: str) -> str:
     """Normalize extracted text into a stable UTF-8 friendly form."""
 
     normalized = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
-    normalized_lines = [line.rstrip() for line in normalized.split("\n")]
-    return "\n".join(normalized_lines).strip()
+    normalized_lines = [
+        line if line == PAGE_BREAK else line.rstrip() for line in normalized.split("\n")
+    ]
+    # Keep page breaks at the ends: blank first pages still count.
+    return "\n".join(normalized_lines).strip(" \t\n")
 
 
 def _parse_pdf_creation_date(raw_value: str | None) -> datetime | None:
@@ -80,7 +84,9 @@ def _extract_text_from_pdf(payload: bytes) -> tuple[str, str | None, datetime | 
     """Extract text and lightweight metadata from a PDF payload."""
 
     reader = PdfReader(io.BytesIO(payload))
-    text = "\n\n".join((page.extract_text() or "") for page in reader.pages)
+    text = f"\n{PAGE_BREAK}\n".join(
+        (page.extract_text() or "").replace(PAGE_BREAK, " ") for page in reader.pages
+    )
     metadata = reader.metadata or {}
     title = None
     if metadata.get("/Title"):
@@ -192,7 +198,7 @@ async def extract_document_artifact(
         ) from exc
 
     normalized_text = _normalize_text(extracted_text)
-    if not normalized_text:
+    if not normalized_text.strip():
         raise IngestionProcessorError(
             "EMPTY_EXTRACTION",
             "Document extraction produced no usable text.",

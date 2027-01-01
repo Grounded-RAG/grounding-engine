@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import uuid
 
-from app.pipeline.contracts import ChunkingConfig
+from app.pipeline.contracts import ChunkingConfig, DocumentChunk
 from app.pipeline.orchestrator import build_chunk_manifest
 from app.services.chunking import derive_chunk_manifest_key
 
@@ -348,3 +348,30 @@ def test_derive_chunk_manifest_key_uses_chunk_artifact_path() -> None:
     assert derive_chunk_manifest_key(
         "tenants/t1/namespaces/n1/documents/d1/source/manual.txt"
     ) == "tenants/t1/namespaces/n1/documents/d1/artifacts/chunks/manifest.json"
+
+
+def test_pdf_passages_know_their_pages_and_keep_their_text() -> None:
+    """Page breaks set the page range without changing the passages themselves."""
+
+    config = ChunkingConfig(max_tokens=6, overlap_tokens=0)
+    document_id = uuid.uuid4()
+    pages = ["", "one two three four", "five six seven eight"]
+
+    def build(separator: str, *, paginated: bool):
+        return build_chunk_manifest(
+            document_id=document_id,
+            text=separator.join(pages),
+            source_artifact_key="artifact",
+            config=config,
+            paginated=paginated,
+        ).chunks
+
+    with_pages = build("\n\f\n", paginated=True)
+    without_pages = build("\n\n", paginated=False)
+
+    assert [(c.page_start, c.page_end) for c in with_pages] == [(2, 3), (3, 3)]
+    assert [(c.page_start, c.page_end) for c in without_pages] == [(None, None)] * 2
+    assert [(c.chunk_id, c.text) for c in with_pages] == [
+        (c.chunk_id, c.text) for c in without_pages
+    ]
+    assert DocumentChunk.from_payload(with_pages[0].to_payload()) == with_pages[0]

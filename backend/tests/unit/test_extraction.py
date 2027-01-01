@@ -6,8 +6,11 @@ import io
 from datetime import UTC, datetime
 
 from docx import Document as DocxDocument
+from pypdf import PdfWriter
 
+from app.pipeline.contracts import PAGE_BREAK
 from app.services.extraction import (
+    _normalize_text,
     derive_extracted_text_key,
     extract_text_from_payload,
 )
@@ -108,3 +111,21 @@ def test_derive_extracted_text_key_uses_artifact_path() -> None:
     assert derive_extracted_text_key(
         "tenants/t1/namespaces/n1/documents/d1/source/manual.txt"
     ) == "tenants/t1/namespaces/n1/documents/d1/artifacts/extracted/text.txt"
+
+
+def test_pdf_pages_stay_countable_after_normalization() -> None:
+    """A blank first page must still count, or every later page number is wrong."""
+
+    writer = PdfWriter()
+    writer.add_blank_page(width=612, height=792)
+    for text in ("Second page", "Third page"):
+        writer.append(io.BytesIO(_build_simple_pdf_bytes(text)))
+    buffer = io.BytesIO()
+    writer.write(buffer)
+
+    text, _, _ = extract_text_from_payload(
+        buffer.getvalue(), mime_type="application/pdf"
+    )
+    pages = _normalize_text(text).split(PAGE_BREAK)
+
+    assert [page.strip() for page in pages] == ["", "Second page", "Third page"]

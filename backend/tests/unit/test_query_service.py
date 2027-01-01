@@ -321,6 +321,8 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(
                     "EvidenceItemStub",
                     (),
                     {
+                        "page_start": None,
+                        "page_end": None,
                         "citation_id": "E001",
                         "chunk_id": "chunk-1",
                         "tenant_id": tenant_context.tenant_id,
@@ -1774,6 +1776,8 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
                     "EvidenceItemStub",
                     (),
                     {
+                        "page_start": None,
+                        "page_end": None,
                         "citation_id": "E001",
                         "chunk_id": first_hit.chunk_id,
                         "tenant_id": first_hit.tenant_id,

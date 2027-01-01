@@ -161,6 +161,7 @@ the API and worker, then run this from `backend/`:
 ```bash
 python -m scripts.reindex_documents            # preview
 python -m scripts.reindex_documents --confirm  # delete the old index and rebuild it
+python -m scripts.reindex_documents --confirm --pages  # also add page numbers to PDFs uploaded earlier
 ```
 
 Local endpoints:

@@ -304,3 +304,15 @@ def test_answer_with_untidy_citations_is_still_rejected():
                 "is_refusal": False,
             }
         )
+
+
+def test_citation_shows_the_page_range_of_its_passage():
+    evidence = package("The handover owner is Nora Vale.")
+    evidence = replace(
+        evidence, items=[replace(evidence.items[0], page_start=12, page_end=13)]
+    )
+    response = shape_grounded_response(
+        draft=draft("Nora Vale [E001]", evidence), evidence_package=evidence
+    )
+    assert response.citations[0].page_start == 12
+    assert response.citations[0].page_end == 13

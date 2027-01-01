@@ -43,6 +43,8 @@ def package_evidence(
             chunk_role=h.chunk_role,
             starts_with_heading=h.starts_with_heading,
             is_list_block=h.is_list_block,
+            page_start=h.page_start,
+            page_end=h.page_end,
         )
         for index, h in enumerate(hits, 1)
     ]
