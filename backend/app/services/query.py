@@ -792,22 +792,11 @@ async def _run_one_corrective_attempt(
         conversation_messages=query_plan.conversation_messages,
     )
     response = shape_grounded_response(draft=draft, evidence_package=evidence_package)
-    response = response.model_copy(
-        update={"verification_status": "passed", "degraded_reasons": []}
-    )
     response, verifier_metadata = _apply_critical_verification(
         response=response,
         evidence_package=evidence_package,
         query_text=query_request.query,
     )
-    if verifier_metadata.get("decision") == "accept":
-        response = response.model_copy(
-            update={
-                "verification_status": "passed",
-                "degraded_reasons": [],
-                "support_summary": "grounded",
-            }
-        )
     verifier_metadata = {
         **verifier_metadata,
         "bounded_correction_attempted": True,

@@ -34,4 +34,5 @@ def generate_grounded_draft(
         generator_provider="local-grounded-v1",
         support_coverage=1.0,
         source_diversity=len({s for i in items for s in i.sources}),
+        is_source_preview=True,
     )

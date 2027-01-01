@@ -193,10 +193,10 @@ def _conflicting_retrieval_bundle(
 
 
 @pytest.mark.asyncio()
-async def test_execute_standard_query_persists_trace_for_grounded_answer(
+async def test_execute_standard_query_persists_trace_for_source_preview(
     monkeypatch,
 ) -> None:
-    """Standard query execution should persist a trace for grounded answers."""
+    """Standard query execution should persist an honest trace for source previews."""
 
     tenant_context = _tenant_context()
     namespace_id = uuid.uuid4()
@@ -240,10 +240,10 @@ async def test_execute_standard_query_persists_trace_for_grounded_answer(
         query_request=query_request,
     )
 
-    assert result.response.verification_status == "passed"
+    assert result.response.verification_status == "degraded"
     assert result.response.confidence_label == "high"
-    assert result.response.support_summary == "grounded"
-    assert result.response.degraded_reasons == []
+    assert result.response.support_summary == "insufficient"
+    assert result.response.degraded_reasons == ["SOURCE_PREVIEW_ONLY"]
     assert session.committed is True
     assert len(session.added) == 1
     trace = session.added[0]
@@ -261,11 +261,11 @@ async def test_execute_standard_query_persists_trace_for_grounded_answer(
     assert trace.selected_evidence_ids == ["chunk-1"]
     assert trace.verifier_result["query_plan"]["query_kind"] == "open"
     assert trace.verifier_result["verification_applied"] is False
-    assert trace.verifier_result["verification_outcome"] == "accepted"
+    assert trace.verifier_result["verification_outcome"] == "degraded"
     assert trace.verifier_result["verification_mode"] == "standard_response_shaping"
     assert trace.verifier_result["bounded_correction_attempted"] is False
     assert trace.verifier_result["contradiction_detected"] is False
-    assert trace.verifier_result["unsupported_claims_detected"] is False
+    assert trace.verifier_result["unsupported_claims_detected"] is True
     assert trace.verifier_result["execution_routing"]["request_source"] == "default"
 
 
@@ -356,6 +356,7 @@ async def test_execute_standard_query_uses_raw_user_question_for_generation(
                 },
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 1.0,
                 "source_diversity": 2,
                 "token_usage": {
@@ -1085,6 +1086,7 @@ async def test_execute_standard_query_persists_critical_request_trace_metadata(
                 },
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {
@@ -1170,6 +1172,7 @@ async def test_execute_standard_query_runs_critical_verifier_when_enabled(
                 },
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {
@@ -1252,6 +1255,7 @@ async def test_execute_standard_query_degrades_partial_critical_claims(
                 },
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {
@@ -1332,6 +1336,7 @@ async def test_execute_standard_query_degrades_critical_contradictions(
                 },
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 0.98,
                 "source_diversity": 2,
                 "token_usage": {
@@ -1446,6 +1451,7 @@ async def test_execute_standard_query_retries_critical_support_once(
                 "citation_snippets": {chunk_id: text},
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {
@@ -1488,6 +1494,70 @@ async def test_execute_standard_query_retries_critical_support_once(
         trace.verifier_result["critical_verifier"]["bounded_correction_attempted"]
         is True
     )
+
+
+@pytest.mark.asyncio()
+async def test_critical_retry_does_not_relabel_a_source_preview_as_grounded(
+    monkeypatch,
+) -> None:
+    """A retry that only yields a source preview must keep its honest label."""
+    from app.core.llm_client import generate_grounded_draft
+    from app.pipeline.contracts import GroundedAnswerDraft
+
+    tenant_context = _tenant_context()
+    namespace_id = uuid.uuid4()
+    namespace = type(
+        "NamespaceStub", (), {"min_execution_tier": ExecutionTier.STANDARD}
+    )()
+    session = FakeAsyncSession(namespace=namespace)
+    generate_calls = 0
+
+    async def fake_retrieve_hybrid_candidates(**kwargs):
+        return _retrieval_bundle(tenant_context.tenant_id, namespace_id)
+
+    async def fake_generate_answer_from_evidence(
+        *, query_text, evidence_package, **kwargs
+    ):
+        nonlocal generate_calls
+        generate_calls += 1
+        if generate_calls == 1:
+            item = evidence_package.items[0]
+            return GroundedAnswerDraft(
+                "Grounded supports offline exports [E001].",
+                [item.chunk_id],
+                {item.chunk_id: item.text},
+                "fixture",
+            )
+        return generate_grounded_draft(
+            query_text=query_text, evidence_package=evidence_package
+        )
+
+    monkeypatch.setattr(
+        "app.services.query.retrieve_hybrid_candidates",
+        fake_retrieve_hybrid_candidates,
+    )
+    monkeypatch.setattr(
+        "app.services.query.generate_answer_from_evidence",
+        fake_generate_answer_from_evidence,
+    )
+    monkeypatch.setattr(
+        "app.services.query.get_settings",
+        lambda: _settings(enterprise_enabled=True, critical_enabled=True),
+    )
+
+    result = await execute_standard_query(
+        session=session,
+        tenant_context=tenant_context,
+        query_request=QueryRequest(
+            namespace_id=namespace_id, query="Verify offline exports"
+        ),
+        selected_mode=UserFacingMode.VERIFIED,
+    )
+
+    assert generate_calls >= 2
+    assert result.response.verification_status == "degraded"
+    assert result.response.support_summary == "insufficient"
+    assert "SOURCE_PREVIEW_ONLY" in result.response.degraded_reasons
 
 
 @pytest.mark.asyncio()
@@ -1680,6 +1750,7 @@ async def test_execute_standard_query_records_internal_retrieval_recovery_when_d
                 },
                 "generator_provider": "local-grounded-v1",
                 "is_refusal": False,
+                "is_source_preview": False,
                 "support_coverage": 0.98,
                 "source_diversity": 1,
                 "token_usage": {

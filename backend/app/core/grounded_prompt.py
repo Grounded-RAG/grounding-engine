@@ -87,6 +87,9 @@ def parse_payload(payload: dict[str, object]) -> GroundedPayload:
     refusal = payload.get("is_refusal", False)
     if not isinstance(answer, str) or not answer.strip():
         raise GroundedPayloadError("Provider returned an empty answer_text.")
+    if refusal is True:
+        # A refusal cites nothing, so leftover citation fields must not turn it into an error.
+        return GroundedPayload(answer.strip(), [], {}, is_refusal=True)
     if not isinstance(ids, list) or not all(
         isinstance(i, str) and i.strip() for i in ids
     ):

@@ -232,3 +232,4 @@ class GroundedAnswerDraft:
         default_factory=lambda: {"prompt_tokens": 0, "completion_tokens": 0, "total_tokens": 0}
     )
     is_refusal: bool = False
+    is_source_preview: bool = False

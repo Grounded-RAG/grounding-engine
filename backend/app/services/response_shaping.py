@@ -126,8 +126,9 @@ def shape_grounded_response(
     # Rank, unused retrieved chunks, and the number of search channels do not
     # establish whether a factual claim is supported. Dedicated source/citation
     # validation runs upstream; the Critical verifier can still reject claims.
-    degraded_reasons: list[str] = []
-    verification_status = "passed"
+    # A source preview only repeats passages; nothing checked that they answer the question.
+    degraded_reasons = ["SOURCE_PREVIEW_ONLY"] if draft.is_source_preview else []
+    verification_status = "degraded" if draft.is_source_preview else "passed"
     confidence_label = confidence_label_for_score(confidence_score)
     support_summary = support_summary_for_response(
         confidence_score=confidence_score,
